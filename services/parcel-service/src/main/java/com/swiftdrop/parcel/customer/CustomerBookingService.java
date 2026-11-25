@@ -2,6 +2,7 @@ package com.swiftdrop.parcel.customer;
 
 import static com.swiftdrop.parcel.customer.BookingContracts.*;
 import static com.swiftdrop.parcel.customer.ParcelStatus.*;
+import org.springframework.context.annotation.Profile;
 import org.springframework.data.domain.*;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
@@ -12,6 +13,7 @@ import jakarta.persistence.criteria.Predicate;
 import java.time.*;
 import java.util.*;
 
+@Profile("demo | neon")
 @Service
 public class CustomerBookingService {
     private static final ZoneId ZONE = ZoneId.of("Asia/Colombo");

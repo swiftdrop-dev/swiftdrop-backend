@@ -2,7 +2,7 @@
 
 Work branch: `feature/customer-pages`.
 
-The parcel service uses port 8082. Its default `demo` profile now uses an
+The parcel service uses port 8082. Its opt-in `demo` profile uses an
 ephemeral H2 database and demonstration pricing. The opt-in `neon` profile
 enables PostgreSQL configuration from process environment variables without
 creating or updating tables (`ddl-auto=none`, SQL initialization disabled).
@@ -29,7 +29,7 @@ set a private `JWT_SECRET` of at least 32 UTF-8 bytes and use a token issued by
 the team's auth service with HS256, `iss=swiftdrop`, `aud=swiftdrop-api`, `exp`,
 `userId` and `role=customer` (or `CUSTOMER`). `name` and `phone` are optional
 display claims. Override issuer/audience with `JWT_ISSUER`/`JWT_AUDIENCE`.
-Without a key the application starts but rejects bearer tokens. No mock user
+The parcel service also requires `PARCEL_OTP_HMAC_SECRET` to start. No mock user
 header, unsigned token or frontend sender ID is trusted. M1's final signing
 algorithm and claims must be agreed before integration.
 
@@ -78,7 +78,7 @@ agree the shared parcel mapping with M7/M8/M9 and the gateway, then provide
 reviewed Flyway migrations. Do not create a second live source of parcel truth.
 
 `DemoPricing` reproduces the current frontend estimate only in the `demo`
-profile. Other profiles use `RemotePricing` and fail with HTTP 503 if pricing is
+profile. The standalone `neon` profile uses `RemotePricing` and fail with HTTP 503 if pricing is
 unavailable; there is no production fallback to fake prices. The proposed M3
 contract is POST `/api/v1/pricing/estimate` with the booking payload and response
 `{"totalFee":450,"estimatedDays":2}`. This must be agreed with M3; its endpoint

@@ -1,5 +1,6 @@
 package com.swiftdrop.parcel.customer;
 
+import org.springframework.context.annotation.Profile;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -9,6 +10,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
+@Profile("demo | neon")
 @RestControllerAdvice(basePackageClasses = CustomerBookingController.class)
 public class CustomerApiErrors {
     @ExceptionHandler(ResponseStatusException.class)

@@ -3,6 +3,7 @@ package com.swiftdrop.parcel.customer;
 import static com.swiftdrop.parcel.customer.BookingContracts.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import org.springframework.context.annotation.Profile;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.*;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -12,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.net.URI;
 import java.time.LocalDate;
 
+@Profile("demo | neon")
 @RestController
 @RequestMapping("/api/v1/customer")
 public class CustomerBookingController {

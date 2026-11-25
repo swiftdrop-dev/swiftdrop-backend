@@ -9,7 +9,7 @@ import org.springframework.web.client.*;
 import org.springframework.web.server.ResponseStatusException;
 
 @Component
-@Profile("!demo")
+@Profile("neon")
 class RemotePricing implements PricingPort {
     private final RestClient client;
     @org.springframework.beans.factory.annotation.Autowired
