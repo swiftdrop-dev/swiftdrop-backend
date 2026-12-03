@@ -135,7 +135,7 @@ public class GatewayProxyController {
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
-        factory.setReadTimeout(Duration.ofSeconds(30));
+        factory.setReadTimeout(Duration.ofSeconds(60));
         return RestClient.builder().requestFactory(factory).build();
     }
 

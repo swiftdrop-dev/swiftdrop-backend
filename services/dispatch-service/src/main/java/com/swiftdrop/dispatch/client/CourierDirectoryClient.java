@@ -14,6 +14,8 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 
 @Component
 public class CourierDirectoryClient {
@@ -45,25 +47,31 @@ public class CourierDirectoryClient {
                 .build();
     }
 
+    /**
+     * Confirms the courier exists, is available and is linked to an Auth user.
+     * {@code courierId} may be the directory id or the user id; callers must store
+     * {@link CourierSnapshot#userId()}.
+     */
     public CourierSnapshot requireEligible(String courierId) {
         String requestedId = requireCourierId(courierId);
-        CourierSnapshot snapshot = fetch("/api/v1/couriers/{id}", true, requestedId);
-        if (snapshot == null || snapshot.id() == null || !snapshot.id().equals(requestedId)
+        CourierSnapshot snapshot = fetch("/api/v1/couriers/{id}", true, CourierSnapshot.class, requestedId);
+        if (snapshot == null || !snapshot.matches(requestedId) || !snapshot.isLinkedToUser()
                 || !Boolean.TRUE.equals(snapshot.available())) {
             throw new InvalidDispatchStateException("Courier is not eligible for assignment");
         }
         return snapshot;
     }
 
-    public String currentProfileId() {
-        CourierSnapshot snapshot = fetch("/api/v1/couriers/me", false);
-        if (snapshot == null || snapshot.id() == null || snapshot.id().isBlank()) {
-            throw new CourierDirectoryUnavailableException("Courier profile is unavailable");
-        }
-        return snapshot.id();
+    /**
+     * The full courier directory, read with the calling dispatcher's token. The service credential
+     * is deliberately not allowed to list the fleet. Entries without a linked user cannot be dispatched to.
+     */
+    public List<CourierSnapshot> listCouriers() {
+        CourierSnapshot[] couriers = fetch("/api/v1/couriers", false, CourierSnapshot[].class);
+        return couriers == null ? List.of() : Arrays.asList(couriers);
     }
 
-    private CourierSnapshot fetch(String path, boolean allowServiceCredential, Object... uriVariables) {
+    private <T> T fetch(String path, boolean allowServiceCredential, Class<T> type, Object... uriVariables) {
         String userAuthorization = currentUserAuthorization();
         boolean useServiceCredential = userAuthorization == null;
         if (useServiceCredential && (!allowServiceCredential || serviceToken.isBlank())) {
@@ -76,7 +84,7 @@ public class CourierDirectoryClient {
             } else {
                 request = request.header(HttpHeaders.AUTHORIZATION, userAuthorization);
             }
-            return request.retrieve().body(CourierSnapshot.class);
+            return request.retrieve().body(type);
         } catch (HttpClientErrorException.NotFound exception) {
             return null;
         } catch (RestClientException exception) {

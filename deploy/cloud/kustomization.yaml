@@ -1,0 +1,46 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../k8s
+  - http-redirect.yaml
+
+images:
+  - name: swiftdrop/api-gateway
+    newName: registry.example.invalid/swiftdrop/api-gateway
+  - name: swiftdrop/auth-service
+    newName: registry.example.invalid/swiftdrop/auth-service
+  - name: swiftdrop/parcel-service
+    newName: registry.example.invalid/swiftdrop/parcel-service
+  - name: swiftdrop/pricing-service
+    newName: registry.example.invalid/swiftdrop/pricing-service
+  - name: swiftdrop/merchant-service
+    newName: registry.example.invalid/swiftdrop/merchant-service
+  - name: swiftdrop/dispatch-service
+    newName: registry.example.invalid/swiftdrop/dispatch-service
+  - name: swiftdrop/courier-service
+    newName: registry.example.invalid/swiftdrop/courier-service
+  - name: swiftdrop/tracking-service
+    newName: registry.example.invalid/swiftdrop/tracking-service
+  - name: swiftdrop/notification-service
+    newName: registry.example.invalid/swiftdrop/notification-service
+  - name: swiftdrop/reporting-service
+    newName: registry.example.invalid/swiftdrop/reporting-service
+  - name: swiftdrop/frontend
+    newName: registry.example.invalid/swiftdrop/frontend
+
+patches:
+  - path: configmap-patch.yaml
+  - path: ingress-patch.yaml
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+    patch: |-
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value:
+          - name: swiftdrop-registry
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Always
