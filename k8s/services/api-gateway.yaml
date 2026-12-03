@@ -9,7 +9,10 @@ metadata:
 spec:
   replicas: 1
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: api-gateway
@@ -19,10 +22,28 @@ spec:
         app.kubernetes.io/name: api-gateway
         app.kubernetes.io/part-of: swiftdrop
     spec:
+      serviceAccountName: swiftdrop-workload
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: api-gateway
-          image: swiftdrop-backend-api-gateway:latest
+          image: swiftdrop/api-gateway:1.0.0
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           ports:
             - name: http
               containerPort: 8080
@@ -134,36 +155,48 @@ spec:
                 configMapKeyRef:
                   name: swiftdrop-config
                   key: SERVICES_REPORTING_URL
+            - name: CORS_ALLOWED_ORIGINS
+              valueFrom:
+                configMapKeyRef:
+                  name: swiftdrop-config
+                  key: CORS_ALLOWED_ORIGINS
+            - name: CORS_ALLOW_LOCALHOST
+              valueFrom:
+                configMapKeyRef:
+                  name: swiftdrop-config
+                  key: CORS_ALLOW_LOCALHOST
           resources:
             requests:
-              cpu: 50m
-              memory: 160Mi
+              cpu: 100m
+              memory: 256Mi
             limits:
+              cpu: "1"
               memory: 512Mi
           startupProbe:
             httpGet:
-              path: /actuator/health
-              port: 8080
-            initialDelaySeconds: 15
-            periodSeconds: 10
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
             timeoutSeconds: 5
-            failureThreshold: 30
+            failureThreshold: 84
           readinessProbe:
             httpGet:
-              path: /actuator/health
-              port: 8080
-            initialDelaySeconds: 5
+              path: /actuator/health/readiness
+              port: http
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
           livenessProbe:
             httpGet:
-              path: /actuator/health
-              port: 8080
-            initialDelaySeconds: 10
-            periodSeconds: 15
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
             timeoutSeconds: 5
             failureThreshold: 5
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
 ---
 apiVersion: v1
 kind: Service
