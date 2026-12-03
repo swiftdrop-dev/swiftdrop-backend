@@ -19,7 +19,9 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import jakarta.persistence.Version;
+import org.hibernate.annotations.Type;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -48,7 +50,8 @@ public class DispatchJob {
     @JoinColumn(name = "zone_id")
     private DispatchZone zone;
 
-    @Column(name = "courier_id", length = 64)
+    @Type(CourierIdType.class)
+    @Column(name = "courier_id")
     private String courierId;
 
     @Column(name = "pickup_street_address", nullable = false, length = 500)
@@ -78,7 +81,11 @@ public class DispatchJob {
     @Column(name = "parcel_weight_kg", nullable = false, precision = 6, scale = 2)
     private BigDecimal parcelWeightKg;
 
-    @Column(name = "total_fee", precision = 12, scale = 2)
+    /**
+     * Accepted on the create request and returned from this persistence context.
+     * The shared dispatch_jobs table has no total_fee column, so the value is not stored.
+     */
+    @Transient
     private BigDecimal totalFee;
 
     @Enumerated(EnumType.STRING)

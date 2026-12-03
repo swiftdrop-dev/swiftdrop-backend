@@ -9,17 +9,18 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.Type;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.UUID;
 
 @Entity
 @Table(name = "courier_status_cache")
 public class CourierStatusCache {
 
     @Id
-    @Column(name = "courier_id", nullable = false, length = 64)
+    @Type(CourierIdType.class)
+    @Column(name = "courier_id", nullable = false)
     private String courierId;
 
     @Column(name = "courier_name", nullable = false)

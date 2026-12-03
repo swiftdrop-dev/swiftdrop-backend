@@ -21,6 +21,8 @@ public final class DispatchPostgres {
 
     public static final String UPGRADE_URL;
     public static final String RUNTIME_URL;
+    /** V1 schema only. This matches the current shared database, before the unapplied V2 migration. */
+    public static final String BASELINE_URL;
 
     static {
         try {
@@ -53,9 +55,11 @@ public final class DispatchPostgres {
                 connection.setAutoCommit(true);
                 statement.execute("CREATE DATABASE dispatch_upgrade");
                 statement.execute("CREATE DATABASE dispatch_runtime");
+                statement.execute("CREATE DATABASE dispatch_baseline");
             }
             UPGRADE_URL = url("dispatch_upgrade");
             RUNTIME_URL = url("dispatch_runtime");
+            BASELINE_URL = url("dispatch_baseline");
         } catch (Exception exception) {
             throw new IllegalStateException("Could not start disposable PostgreSQL", exception);
         }

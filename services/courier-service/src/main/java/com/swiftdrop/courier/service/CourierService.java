@@ -7,6 +7,8 @@ import com.swiftdrop.courier.repository.CourierRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+
 @Service
 @Transactional(readOnly = true)
 public class CourierService {
@@ -57,8 +59,15 @@ public class CourierService {
     private CourierResponse toResponse(Courier courier) {
         return new CourierResponse(
                 courier.getId(), courier.getName(), courier.getVehicleType(),
-                courier.getVehiclePlate(), courier.getRating(),
+                courier.getVehiclePlate(), toApiRating(courier.getRating()),
                 courier.getAvailable(), courier.getDeliveriesToday(), courier.getTotalDeliveries());
+    }
+
+    /**
+     * The database stores rating as numeric(3, 2). The API continues to return a JSON number.
+     */
+    static Double toApiRating(BigDecimal rating) {
+        return rating == null ? null : rating.doubleValue();
     }
 }
 

@@ -38,6 +38,7 @@ class CourierControllerTest {
                 .andExpect(jsonPath("$.id").value("cou_001"))
                 .andExpect(jsonPath("$.name").value("Nimal Senanayake"))
                 .andExpect(jsonPath("$.available").value(true))
+                .andExpect(jsonPath("$.rating").value(4.8))
                 .andExpect(jsonPath("$.totalDeliveries").value(120));
     }
 

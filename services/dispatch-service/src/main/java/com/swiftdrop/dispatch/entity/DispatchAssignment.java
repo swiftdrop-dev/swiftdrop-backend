@@ -13,6 +13,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.Type;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -30,7 +31,8 @@ public class DispatchAssignment {
     @JoinColumn(name = "dispatch_job_id", nullable = false)
     private DispatchJob dispatchJob;
 
-    @Column(name = "courier_id", nullable = false, length = 64)
+    @Type(CourierIdType.class)
+    @Column(name = "courier_id", nullable = false)
     private String courierId;
 
     @Column(name = "attempt_number", nullable = false)

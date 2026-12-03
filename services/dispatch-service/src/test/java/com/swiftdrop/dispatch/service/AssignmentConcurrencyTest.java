@@ -38,11 +38,13 @@ class AssignmentConcurrencyTest {
 
     @DynamicPropertySource
     static void postgres(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> DispatchPostgres.RUNTIME_URL);
+        registry.add("spring.datasource.url", () -> DispatchPostgres.BASELINE_URL);
         registry.add("spring.datasource.username", DispatchPostgres::username);
         registry.add("spring.datasource.password", DispatchPostgres::password);
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         registry.add("spring.flyway.enabled", () -> "true");
+        registry.add("spring.flyway.target", () -> "1");
+        registry.add("swiftdrop.migration.mode", () -> "local");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.PostgreSQLDialect");
     }
@@ -61,7 +63,7 @@ class AssignmentConcurrencyTest {
 
     @Test
     void twoDispatchersCannotAssignTheSameJob() throws Exception {
-        String courierId = "cou_same_job";
+        String courierId = "11111111-1111-4111-8111-111111111111";
         DispatchJob job = saveJob("SWF-SAME-" + UUID.randomUUID(), DispatchStatus.PENDING_DISPATCH, null);
         saveCache(courierId, true, true);
         when(courierDirectoryClient.requireEligible(courierId)).thenReturn(new CourierSnapshot(courierId, true));
@@ -78,7 +80,7 @@ class AssignmentConcurrencyTest {
 
     @Test
     void oneCourierCannotReceiveTwoActiveOffers() throws Exception {
-        String courierId = "cou_two_jobs";
+        String courierId = "22222222-2222-4222-8222-222222222222";
         DispatchJob first = saveJob("SWF-A-" + UUID.randomUUID(), DispatchStatus.PENDING_DISPATCH, null);
         DispatchJob second = saveJob("SWF-B-" + UUID.randomUUID(), DispatchStatus.PENDING_DISPATCH, null);
         saveCache(courierId, true, true);
@@ -95,9 +97,10 @@ class AssignmentConcurrencyTest {
     @Test
     void missingStatusRowCannotBypassAvailability() {
         DispatchJob job = saveJob("SWF-NOCACHE-" + UUID.randomUUID(), DispatchStatus.PENDING_DISPATCH, null);
-        when(courierDirectoryClient.requireEligible("cou_missing")).thenReturn(new CourierSnapshot("cou_missing", true));
+        String courierId = "33333333-3333-4333-8333-333333333333";
+        when(courierDirectoryClient.requireEligible(courierId)).thenReturn(new CourierSnapshot(courierId, true));
 
-        assertThatThrownBy(() -> jobService.manualAssignCourier(job.getId(), new ManualAssignCourierRequest("cou_missing", "offer"), UUID.randomUUID()))
+        assertThatThrownBy(() -> jobService.manualAssignCourier(job.getId(), new ManualAssignCourierRequest(courierId, "offer"), UUID.randomUUID()))
                 .isInstanceOf(InvalidDispatchStateException.class)
                 .hasMessage("Courier is not eligible for assignment");
         assertThat(jobRepository.findById(job.getId()).orElseThrow().getStatus()).isEqualTo(DispatchStatus.PENDING_DISPATCH);
