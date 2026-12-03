@@ -55,31 +55,55 @@ class CourierControllerTest {
                 .andExpect(jsonPath("$.timestamp").exists());
     }
 
+    private static final java.util.UUID COURIER_USER = java.util.UUID.fromString("42c7e74e-3bf3-45fb-8423-6818000b32bf");
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor signedIn(String role) {
+        com.swiftdrop.courier.security.UserPrincipal principal =
+                new com.swiftdrop.courier.security.UserPrincipal(COURIER_USER, "nimal@example.com", role);
+        return request -> {
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                    new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                            principal, null, principal.getAuthorities()));
+            return request;
+        };
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearSecurityContext() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+
     @Test
-    void returnsMyProfileUsingHeaderUserId() throws Exception {
-        when(courierService.getCourierByUserId("usr_courier_123")).thenReturn(new CourierResponse(
+    void courierProfileComesFromTheSignedInUserAndIsProvisionedOnFirstUse() throws Exception {
+        when(courierService.getOrProvisionCourier(COURIER_USER.toString(), "nimal@example.com")).thenReturn(new CourierResponse(
                 "cou_001", "Nimal Senanayake", "motorcycle", "ABC-1234",
                 4.8, true, 3, 120));
 
-        mockMvc.perform(get("/api/v1/couriers/me")
-                        .header("X-User-Id", "usr_courier_123"))
+        mockMvc.perform(get("/api/v1/couriers/me").with(signedIn("courier")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value("cou_001"))
                 .andExpect(jsonPath("$.name").value("Nimal Senanayake"));
     }
 
     @Test
+    void identityHeadersAreIgnoredWithoutAnAuthenticatedUser() throws Exception {
+        mockMvc.perform(get("/api/v1/couriers/me").header("X-User-Id", "someone-else"))
+                .andExpect(status().isUnauthorized());
+        org.mockito.Mockito.verifyNoInteractions(courierService);
+    }
+
+    @Test
     void updatesMyAvailability() throws Exception {
-        when(courierService.updateAvailability("usr_courier_123", false)).thenReturn(new CourierResponse(
+        when(courierService.updateAvailability(COURIER_USER.toString(), false)).thenReturn(new CourierResponse(
                 "cou_001", "Nimal Senanayake", "motorcycle", "ABC-1234",
                 4.8, false, 3, 120));
 
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/couriers/me/availability")
-                        .header("X-User-Id", "usr_courier_123")
+                        .with(signedIn("courier"))
                         .contentType("application/json")
                         .content("{\"isAvailable\":false}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.available").value(false));
+        org.mockito.Mockito.verify(courierService).getOrProvisionCourier(COURIER_USER.toString(), "nimal@example.com");
     }
 }
-

@@ -113,7 +113,7 @@ public class ProximityMatchingService {
         return candidates;
     }
 
-    private double resolveRadiusKm(BigDecimal maxRadiusKm) {
+    double resolveRadiusKm(BigDecimal maxRadiusKm) {
         if (maxRadiusKm == null) {
             return MAX_DISPATCH_RADIUS_KM;
         }
@@ -123,7 +123,7 @@ public class ProximityMatchingService {
         return maxRadiusKm.doubleValue();
     }
 
-    private boolean isStaleLocation(CourierStatusCache courier) {
+    boolean isStaleLocation(CourierStatusCache courier) {
         Instant updatedAt = courier.getLastLocationUpdatedAt();
         return updatedAt != null && updatedAt.isBefore(Instant.now().minus(LOCATION_FRESHNESS_MINUTES, ChronoUnit.MINUTES));
     }
@@ -153,6 +153,26 @@ public class ProximityMatchingService {
 
         // A vehicle of higher or equal capacity rank can deliver smaller parcel vehicle requirements
         return courierRank >= requiredRank;
+    }
+
+    /**
+     * Maps a courier directory vehicle type to the dispatch capability it satisfies.
+     * The directory also uses THREE_WHEEL (auto-rickshaw), which carries roughly a car's load.
+     * Unknown or missing values are treated as the smallest motorised vehicle.
+     */
+    public static VehicleType capabilityOf(String directoryVehicleType) {
+        if (directoryVehicleType == null || directoryVehicleType.isBlank()) {
+            return VehicleType.MOTORCYCLE;
+        }
+        String normalized = directoryVehicleType.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("THREE_WHEEL".equals(normalized) || "THREE_WHEELER".equals(normalized) || "TUK_TUK".equals(normalized)) {
+            return VehicleType.CAR;
+        }
+        try {
+            return VehicleType.valueOf(normalized);
+        } catch (IllegalArgumentException unknown) {
+            return VehicleType.MOTORCYCLE;
+        }
     }
 
     private int getVehicleRank(VehicleType vehicleType) {

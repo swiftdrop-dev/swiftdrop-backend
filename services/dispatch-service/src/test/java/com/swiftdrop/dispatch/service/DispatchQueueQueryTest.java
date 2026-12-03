@@ -64,7 +64,12 @@ class DispatchQueueQueryTest {
                 .orElseThrow();
         assertThat(located.getPickupLatitude()).isEqualByComparingTo("6.9271000");
         assertThat(located.getDeliveryLongitude()).isEqualByComparingTo("79.8500000");
-        assertThat(all.getContent()).allSatisfy(job -> assertThat(job.getTotalFee()).isNull());
+        assertThat(located.getTotalFee()).isEqualByComparingTo("850.00");
+        DispatchJobSummaryResponse unpriced = all.getContent().stream()
+                .filter(job -> "SWF-A-2".equals(job.getTrackingNumber()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(unpriced.getTotalFee()).isNull();
     }
 
     @Test
@@ -102,7 +107,7 @@ class DispatchQueueQueryTest {
 
         assertThat(located.getCourierLatitude()).isEqualByComparingTo("6.9100000");
         assertThat(located.getCourierLongitude()).isEqualByComparingTo("79.8600000");
-        assertThat(located.getTotalFee()).isNull();
+        assertThat(located.getTotalFee()).isEqualByComparingTo("500.00");
         assertThat(stale.getCourierLatitude()).isNull();
         assertThat(stale.getCourierLongitude()).isNull();
         assertThat(stale.getTotalFee()).isNull();

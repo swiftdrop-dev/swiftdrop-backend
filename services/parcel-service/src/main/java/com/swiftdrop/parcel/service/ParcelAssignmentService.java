@@ -42,8 +42,13 @@ public class ParcelAssignmentService {
     public AssignmentOutcome assign(String parcelId, String courierId, String changedBy, String reason) {
         Parcel parcel = parcelRepository.findByIdForUpdate(parcelId)
                 .orElseThrow(() -> new ParcelNotFoundException(parcelId));
-        if (ParcelStatusTransitionValidator.DELIVERED.equals(parcel.getStatus())) {
+        String currentStatus = parcel.getStatus() == null ? "" : parcel.getStatus().toLowerCase(java.util.Locale.ROOT);
+        if (ParcelStatusTransitionValidator.DELIVERED.equals(currentStatus)) {
             throw new ParcelStatusConflictException("A delivered parcel cannot be reassigned");
+        }
+        if (ParcelStatusTransitionValidator.CANCELLED.equals(currentStatus)
+                || ParcelStatusTransitionValidator.RETURNED.equals(currentStatus)) {
+            throw new ParcelStatusConflictException("A " + currentStatus + " parcel cannot be assigned");
         }
         Instant now = Instant.now();
         var activeAssignment = assignmentRepository.findActiveByParcelIdForUpdate(parcelId);

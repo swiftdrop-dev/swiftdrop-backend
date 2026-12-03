@@ -21,8 +21,10 @@ public final class DispatchPostgres {
 
     public static final String UPGRADE_URL;
     public static final String RUNTIME_URL;
-    /** V1 schema only. This matches the current shared database, before the unapplied V2 migration. */
+    /** Migrated to the latest version (V1+V2), the schema the shared dispatcherdb now has. */
     public static final String BASELINE_URL;
+    /** Separate database for tests that commit data across threads. */
+    public static final String CONCURRENCY_URL;
 
     static {
         try {
@@ -56,10 +58,12 @@ public final class DispatchPostgres {
                 statement.execute("CREATE DATABASE dispatch_upgrade");
                 statement.execute("CREATE DATABASE dispatch_runtime");
                 statement.execute("CREATE DATABASE dispatch_baseline");
+                statement.execute("CREATE DATABASE dispatch_concurrency");
             }
             UPGRADE_URL = url("dispatch_upgrade");
             RUNTIME_URL = url("dispatch_runtime");
             BASELINE_URL = url("dispatch_baseline");
+            CONCURRENCY_URL = url("dispatch_concurrency");
         } catch (Exception exception) {
             throw new IllegalStateException("Could not start disposable PostgreSQL", exception);
         }

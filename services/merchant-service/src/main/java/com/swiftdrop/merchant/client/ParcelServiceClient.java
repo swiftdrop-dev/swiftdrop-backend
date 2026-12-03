@@ -6,13 +6,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import com.swiftdrop.merchant.exception.UpstreamServiceException;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 @Component
 public class ParcelServiceClient {
@@ -51,8 +53,16 @@ public class ParcelServiceClient {
                 .compact();
     }
 
-    public record BookParcelResult(String parcelId, String trackingNumber, String status) {}
+    public record BookParcelResult(String parcelId, String trackingNumber, String status, BigDecimal totalFee) {
+        public BookParcelResult(String parcelId, String trackingNumber, String status) {
+            this(parcelId, trackingNumber, status, null);
+        }
+    }
 
+    /**
+     * Books the parcel in parcel-service, which prices it with pricing-service. Fails instead of
+     * inventing a parcel: an order must never point at a tracking number that does not exist.
+     */
     public BookParcelResult bookParcel(
             String senderId,
             String recipientName,
@@ -64,7 +74,8 @@ public class ParcelServiceClient {
             String parcelSize,
             Boolean fragile,
             String paymentMethod,
-            BigDecimal totalFee
+            String fromZoneCode,
+            String toZoneCode
     ) {
         Map<String, Object> request = new HashMap<>();
         request.put("recipientName", recipientName);
@@ -76,33 +87,47 @@ public class ParcelServiceClient {
         request.put("parcelSize", parcelSize != null ? parcelSize : "STANDARD");
         request.put("fragile", fragile != null ? fragile : false);
         request.put("paymentMethod", paymentMethod != null ? paymentMethod : "COD");
-        request.put("totalFee", totalFee);
+        request.put("fromZoneCode", fromZoneCode);
+        request.put("toZoneCode", toZoneCode);
 
+        Map<?, ?> response;
         try {
-            Map<?, ?> response = restClient.post()
+            response = restClient.post()
                     .uri("/api/v1/parcels")
                     .header("Authorization", "Bearer " + generateServiceToken(senderId))
-                    .header("X-User-Id", senderId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(request)
                     .retrieve()
                     .body(Map.class);
-
-            if (response != null && response.get("id") != null) {
-                String id = (String) response.get("id");
-                String trackingNumber = (String) response.get("trackingNumber");
-                String status = (String) response.get("status");
-                return new BookParcelResult(id, trackingNumber, status != null ? status : "CREATED");
-            }
-        } catch (Exception ex) {
-            log.warn("Parcel service booking call failed: {}. Utilizing synthetic parcel generation", ex.getMessage());
+        } catch (HttpClientErrorException rejected) {
+            String reason = errorMessage(rejected);
+            log.warn("Parcel service rejected merchant booking: HTTP {}", rejected.getStatusCode().value());
+            throw new IllegalArgumentException("Parcel booking was rejected: " + reason);
+        } catch (RestClientException unavailable) {
+            log.warn("Parcel service booking call failed: {}", unavailable.getClass().getSimpleName());
+            throw new UpstreamServiceException("Parcel service is unavailable; the order was not created");
         }
+        if (response == null || response.get("id") == null || response.get("trackingNumber") == null) {
+            throw new UpstreamServiceException("Parcel service returned an incomplete booking; the order was not created");
+        }
+        Object fee = response.get("totalFee");
+        Object status = response.get("status");
+        return new BookParcelResult(
+                response.get("id").toString(),
+                response.get("trackingNumber").toString(),
+                status != null ? status.toString() : "CREATED",
+                fee != null ? new BigDecimal(fee.toString()) : null);
+    }
 
-        // Resilient fallback for standalone testing when parcel-service is not running
-        String syntheticParcelId = "prc_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        String syntheticTrackingNumber = String.format("SWF-%d-%08X",
-                java.time.LocalDate.now().getYear(),
-                UUID.randomUUID().hashCode() & 0xFFFFFFFFL);
-        return new BookParcelResult(syntheticParcelId, syntheticTrackingNumber, "CREATED");
+    private static String errorMessage(HttpClientErrorException rejected) {
+        try {
+            Map<?, ?> body = rejected.getResponseBodyAs(Map.class);
+            if (body != null && body.get("message") instanceof String message && !message.isBlank()) {
+                return message;
+            }
+        } catch (RuntimeException ignored) {
+            // fall through to the status text
+        }
+        return rejected.getStatusText();
     }
 }

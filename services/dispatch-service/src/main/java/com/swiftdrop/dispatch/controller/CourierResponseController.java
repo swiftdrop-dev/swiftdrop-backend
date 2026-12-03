@@ -1,6 +1,5 @@
 package com.swiftdrop.dispatch.controller;
 
-import com.swiftdrop.dispatch.client.CourierDirectoryClient;
 import com.swiftdrop.dispatch.dto.ApiResponse;
 import com.swiftdrop.dispatch.dto.request.CourierOfferDecisionRequest;
 import com.swiftdrop.dispatch.dto.response.DispatchJobResponse;
@@ -24,17 +23,19 @@ import java.util.UUID;
 public class CourierResponseController {
 
     private final DispatchJobService jobService;
-    private final CourierDirectoryClient courierDirectoryClient;
 
-    public CourierResponseController(DispatchJobService jobService, CourierDirectoryClient courierDirectoryClient) {
+    public CourierResponseController(DispatchJobService jobService) {
         this.jobService = jobService;
-        this.courierDirectoryClient = courierDirectoryClient;
+    }
+
+    /** The courier's Auth user id: the identity Dispatch stores and Parcel checks. */
+    private static String currentCourierId() {
+        return SecurityUtils.requireMappedActorId().toString();
     }
 
     @GetMapping("/my-jobs")
     public ResponseEntity<ApiResponse<List<DispatchJobSummaryResponse>>> getMyJobs() {
-        SecurityUtils.requireMappedActorId();
-        List<DispatchJobSummaryResponse> jobs = jobService.getCourierJobs(courierDirectoryClient.currentProfileId());
+        List<DispatchJobSummaryResponse> jobs = jobService.getCourierJobs(currentCourierId());
         return ResponseEntity.ok(ApiResponse.success(jobs));
     }
 
@@ -42,8 +43,7 @@ public class CourierResponseController {
     public ResponseEntity<ApiResponse<DispatchJobResponse>> submitDecision(
             @PathVariable("id") UUID id,
             @Valid @RequestBody CourierOfferDecisionRequest request) {
-        SecurityUtils.requireMappedActorId();
-        DispatchJobResponse response = jobService.handleCourierDecision(id, courierDirectoryClient.currentProfileId(), request);
+        DispatchJobResponse response = jobService.handleCourierDecision(id, currentCourierId(), request);
         return ResponseEntity.ok(ApiResponse.success("Decision recorded", response));
     }
 }

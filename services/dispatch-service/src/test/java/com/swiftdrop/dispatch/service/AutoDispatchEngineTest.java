@@ -1,9 +1,5 @@
 package com.swiftdrop.dispatch.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.swiftdrop.dispatch.client.CourierDirectoryClient;
-import com.swiftdrop.dispatch.exception.CourierDirectoryUnavailableException;
-import com.swiftdrop.dispatch.exception.InvalidDispatchStateException;
 import com.swiftdrop.dispatch.dto.response.CourierCandidateResponse;
 import com.swiftdrop.dispatch.entity.DispatchAssignment;
 import com.swiftdrop.dispatch.entity.DispatchJob;
@@ -16,25 +12,27 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -52,22 +50,16 @@ class AutoDispatchEngineTest {
     private ProximityMatchingService proximityMatchingService;
 
     @Mock
-    private OutboxEventService outboxEventService;
+    private DispatchJobService jobService;
 
-    @Mock
-    private CourierDirectoryClient courierDirectoryClient;
-
-    @Spy
-    private ObjectMapper objectMapper = new ObjectMapper();
-
-    @InjectMocks
     private AutoDispatchEngine autoDispatchEngine;
-
     private DispatchJob job;
     private UUID jobId;
 
     @BeforeEach
     void setUp() {
+        autoDispatchEngine = new AutoDispatchEngine(jobRepository, assignmentRepository, proximityMatchingService,
+                jobService, TransactionOperations.withoutTransaction());
         jobId = UUID.randomUUID();
         job = new DispatchJob();
         job.setId(jobId);
@@ -81,20 +73,18 @@ class AutoDispatchEngineTest {
     }
 
     @Test
-    @DisplayName("Should sweep and mark expired offers as EXPIRED")
-    void testSweepExpiredOffers() {
+    @DisplayName("Expired offers are re-checked under the job lock and marked EXPIRED")
+    void sweepsExpiredOffers() {
         job.setStatus(DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE);
-        job.setOfferExpiresAt(Instant.now().minus(10, ChronoUnit.SECONDS)); // Expired 10s ago
-
+        job.setOfferExpiresAt(Instant.now().minus(10, ChronoUnit.SECONDS));
         DispatchAssignment assignment = new DispatchAssignment();
         assignment.setDecision(AssignmentDecision.OFFERED);
-
-        when(jobRepository.findByStatusIn(any(), any(PageRequest.class)))
-                .thenReturn(new PageImpl<>(List.of(job)));
+        when(jobRepository.findByStatusIn(any(), any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(job)));
+        when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(job));
         when(assignmentRepository.findFirstByDispatchJobIdAndDecisionOrderByAttemptNumberDesc(jobId, AssignmentDecision.OFFERED))
                 .thenReturn(Optional.of(assignment));
 
-        autoDispatchEngine.sweepExpiredOffers();
+        assertThat(autoDispatchEngine.sweepExpiredOffers()).isEqualTo(1);
 
         assertThat(job.getStatus()).isEqualTo(DispatchStatus.EXPIRED);
         assertThat(assignment.getDecision()).isEqualTo(AssignmentDecision.EXPIRED);
@@ -102,72 +92,79 @@ class AutoDispatchEngineTest {
     }
 
     @Test
-    @DisplayName("Should auto-assign best candidate courier for unassigned job")
-    void testAutoAssignJob_Success() {
-        String courierId = "cou_001";
-        CourierCandidateResponse candidate = new CourierCandidateResponse(
-                courierId, "John Courier", "+94771234567", VehicleType.MOTORCYCLE,
-                new BigDecimal("2.50"), 0, 4, 1.5
-        );
+    @DisplayName("An offer accepted between the scan and the lock is not expired")
+    void doesNotExpireAnOfferAcceptedMeanwhile() {
+        DispatchJob scanned = new DispatchJob();
+        scanned.setId(jobId);
+        scanned.setStatus(DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE);
+        scanned.setOfferExpiresAt(Instant.now().minus(10, ChronoUnit.SECONDS));
+        job.setStatus(DispatchStatus.ACCEPTED);
+        when(jobRepository.findByStatusIn(any(), any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(scanned)));
+        when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(job));
 
-        when(proximityMatchingService.findBestCandidates(any(), any(), any(), any(), any()))
-                .thenReturn(List.of(candidate));
-        when(jobRepository.save(any(DispatchJob.class))).thenAnswer(i -> i.getArgument(0));
-
-        boolean assigned = autoDispatchEngine.autoAssignJob(job);
-
-        assertThat(assigned).isTrue();
-        assertThat(job.getStatus()).isEqualTo(DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE);
-        assertThat(job.getCourierId()).isEqualTo(courierId);
-        assertThat(job.getOfferExpiresAt()).isAfter(Instant.now());
-        verify(courierDirectoryClient).requireEligible(courierId);
-        verify(outboxEventService).publishEvent(eq("DispatchJob"), eq(jobId.toString()), eq("DispatchJobAutoAssignedEvent"), any());
-    }
-
-    @Test
-    @DisplayName("Should leave a scheduled job unassigned when the directory reports the courier unavailable")
-    void testAutoAssignJob_UnavailableCourier() {
-        CourierCandidateResponse candidate = new CourierCandidateResponse(
-                "cou_001", "John Courier", "+94771234567", VehicleType.MOTORCYCLE,
-                new BigDecimal("2.50"), 0, 4, 1.5
-        );
-        when(proximityMatchingService.findBestCandidates(any(), any(), any(), any(), any()))
-                .thenReturn(List.of(candidate));
-        doThrow(new InvalidDispatchStateException("Courier is not eligible for assignment"))
-                .when(courierDirectoryClient).requireEligible("cou_001");
-
-        assertThat(autoDispatchEngine.autoAssignJob(job)).isFalse();
-        assertThat(job.getStatus()).isEqualTo(DispatchStatus.PENDING_DISPATCH);
+        assertThat(autoDispatchEngine.sweepExpiredOffers()).isZero();
+        assertThat(job.getStatus()).isEqualTo(DispatchStatus.ACCEPTED);
         verify(jobRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("Should leave a scheduled job unassigned when service authentication cannot reach the directory")
-    void testAutoAssignJob_DirectoryUnavailable() {
-        CourierCandidateResponse candidate = new CourierCandidateResponse(
-                "cou_001", "John Courier", "+94771234567", VehicleType.MOTORCYCLE,
-                new BigDecimal("2.50"), 0, 4, 1.5
-        );
-        when(proximityMatchingService.findBestCandidates(any(), any(), any(), any(), any()))
-                .thenReturn(List.of(candidate));
-        doThrow(new CourierDirectoryUnavailableException("Courier directory is unavailable"))
-                .when(courierDirectoryClient).requireEligible("cou_001");
+    @DisplayName("Located candidates are passed in rank order to the shared locked offer path")
+    void offersThroughTheJobService() {
+        CourierCandidateResponse near = candidate("11111111-1111-4111-8111-111111111111", "1.20");
+        CourierCandidateResponse far = candidate("22222222-2222-4222-8222-222222222222", "4.80");
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(proximityMatchingService.findBestCandidates(any(), any(), any(), any(), any())).thenReturn(List.of(near, far));
+        when(jobService.autoAssign(eq(jobId), anySet(), anyMap())).thenReturn(true);
 
-        assertThat(autoDispatchEngine.autoAssignJob(job)).isFalse();
-        assertThat(job.getStatus()).isEqualTo(DispatchStatus.PENDING_DISPATCH);
-        assertThat(job.getCourierId()).isNull();
-        verify(jobRepository, never()).save(any());
+        assertThat(autoDispatchEngine.autoAssignJob(jobId)).isTrue();
+
+        verify(jobService).autoAssign(jobId,
+                new java.util.LinkedHashSet<>(List.of(near.getCourierId(), far.getCourierId())),
+                Map.of(near.getCourierId(), new BigDecimal("1.20"), far.getCourierId(), new BigDecimal("4.80")));
     }
 
     @Test
-    @DisplayName("Should not assign when no candidates are found")
-    void testAutoAssignJob_NoCandidates() {
-        when(proximityMatchingService.findBestCandidates(any(), any(), any(), any(), any()))
+    @DisplayName("Without located couriers the job waits for a dispatcher")
+    void noCandidatesLeavesTheJobAlone() {
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(proximityMatchingService.findBestCandidates(any(), any(), any(), any(), any())).thenReturn(Collections.emptyList());
+
+        assertThat(autoDispatchEngine.autoAssignJob(jobId)).isFalse();
+        verify(jobService, never()).autoAssign(any(), anySet(), anyMap());
+    }
+
+    @Test
+    @DisplayName("Previously offered couriers are excluded")
+    void excludesCouriersAlreadyOffered() {
+        DispatchAssignment declined = new DispatchAssignment();
+        declined.setCourierId("11111111-1111-4111-8111-111111111111");
+        job.addAssignment(declined);
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(proximityMatchingService.findBestCandidates(any(), any(), any(), any(), eq(Set.of(declined.getCourierId()))))
                 .thenReturn(Collections.emptyList());
 
-        boolean assigned = autoDispatchEngine.autoAssignJob(job);
+        assertThat(autoDispatchEngine.autoAssignJob(jobId)).isFalse();
+    }
 
-        assertThat(assigned).isFalse();
-        assertThat(job.getStatus()).isEqualTo(DispatchStatus.PENDING_DISPATCH);
+    @Test
+    @DisplayName("One failing job does not stop the rest of the batch")
+    void batchContinuesAfterAFailure() {
+        DispatchJob second = new DispatchJob();
+        UUID secondId = UUID.randomUUID();
+        second.setId(secondId);
+        second.setStatus(DispatchStatus.PENDING_DISPATCH);
+        when(jobRepository.findByStatusIn(any(), any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(job, second)));
+        when(jobRepository.findById(jobId)).thenThrow(new IllegalStateException("database blip"));
+        when(jobRepository.findById(secondId)).thenReturn(Optional.of(second));
+        when(proximityMatchingService.findBestCandidates(any(), any(), any(), any(), any()))
+                .thenReturn(List.of(candidate("33333333-3333-4333-8333-333333333333", "2.00")));
+        when(jobService.autoAssign(eq(secondId), anySet(), anyMap())).thenReturn(true);
+
+        assertThat(autoDispatchEngine.runAutoDispatchBatch()).isEqualTo(1);
+    }
+
+    private static CourierCandidateResponse candidate(String courierId, String distance) {
+        return new CourierCandidateResponse(courierId, "Courier", "+94771234567", VehicleType.MOTORCYCLE,
+                new BigDecimal(distance), 0, 4, 1.5);
     }
 }

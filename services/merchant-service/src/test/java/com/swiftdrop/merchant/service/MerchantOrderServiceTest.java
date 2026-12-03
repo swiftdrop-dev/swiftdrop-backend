@@ -1,7 +1,7 @@
 package com.swiftdrop.merchant.service;
 
 import com.swiftdrop.merchant.client.ParcelServiceClient;
-import com.swiftdrop.merchant.client.PricingServiceClient;
+import com.swiftdrop.merchant.exception.UpstreamServiceException;
 import com.swiftdrop.merchant.dto.request.BulkMerchantOrderRequest;
 import com.swiftdrop.merchant.dto.request.MerchantOrderAddressRequest;
 import com.swiftdrop.merchant.dto.request.MerchantOrderCreateRequest;
@@ -50,9 +50,6 @@ class MerchantOrderServiceTest {
 
     @Mock
     private MerchantCredentialService merchantCredentialService;
-
-    @Mock
-    private PricingServiceClient pricingServiceClient;
 
     @Mock
     private ParcelServiceClient parcelServiceClient;
@@ -137,10 +134,8 @@ class MerchantOrderServiceTest {
         req.setSize("MD");
         req.setPaymentMethod("COD");
 
-        when(pricingServiceClient.calculateEstimate(any(), any(), any(), any()))
-                .thenReturn(new BigDecimal("450.00"));
-        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
-                .thenReturn(new ParcelServiceClient.BookParcelResult("prc_999", "SWF-2026-999", "CREATED"));
+        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new ParcelServiceClient.BookParcelResult("prc_999", "SWF-2026-999", "CREATED", new BigDecimal("450.00")));
 
         when(merchantOrderRepository.save(any(MerchantOrder.class)))
                 .thenAnswer(inv -> {
@@ -157,7 +152,22 @@ class MerchantOrderServiceTest {
         assertEquals("SWF-2026-999", response.trackingNumber());
         assertEquals("prc_999", response.parcelId());
         assertEquals(new BigDecimal("450.00"), response.totalFee());
+        verify(parcelServiceClient).bookParcel(eq(approvedMerchant.getUserId().toString()), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), eq("ZONE_WP_COLOMBO"), eq("ZONE_SP_GALLE"));
         verify(merchantOrderRepository).save(any(MerchantOrder.class));
+    }
+
+    @Test
+    void shouldNotSaveAnOrderWhenParcelBookingFails() {
+        MerchantOrderCreateRequest req = new MerchantOrderCreateRequest();
+        req.setMerchantOrderRef("ORD-DOWN");
+        req.setWeightKg(BigDecimal.ONE);
+        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new UpstreamServiceException("Parcel service is unavailable; the order was not created"));
+
+        assertThrows(UpstreamServiceException.class,
+                () -> merchantOrderService.createOrder(approvedMerchant, req, "idemp-down"));
+        verify(merchantOrderRepository, never()).save(any(MerchantOrder.class));
     }
 
     @Test
@@ -192,7 +202,7 @@ class MerchantOrderServiceTest {
         MerchantOrderResponse response = merchantOrderService.createOrder(approvedMerchant, req, "existing-key");
         assertNotNull(response);
         assertEquals("ORD-EXISTING", response.merchantOrderRef());
-        verify(parcelServiceClient, never()).bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(parcelServiceClient, never()).bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -205,12 +215,9 @@ class MerchantOrderServiceTest {
         req2.setMerchantOrderRef("ORD-BULK-2");
         req2.setWeightKg(new BigDecimal("2.0"));
 
-        when(pricingServiceClient.calculateEstimate(any(), any(), any(), any()))
-                .thenReturn(new BigDecimal("350.00"))
-                .thenThrow(new RuntimeException("Pricing service down"));
-
-        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
-                .thenReturn(new ParcelServiceClient.BookParcelResult("prc_1", "SWF-1", "CREATED"));
+        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new ParcelServiceClient.BookParcelResult("prc_1", "SWF-1", "CREATED", new BigDecimal("350.00")))
+                .thenThrow(new UpstreamServiceException("Parcel service is unavailable; the order was not created"));
 
         when(merchantOrderRepository.save(any(MerchantOrder.class)))
                 .thenAnswer(inv -> {

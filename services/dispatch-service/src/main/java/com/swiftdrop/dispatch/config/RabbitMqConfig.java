@@ -1,8 +1,13 @@
 package com.swiftdrop.dispatch.config;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.DirectExchange;
+import org.springframework.amqp.core.Declarable;
+import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
@@ -67,6 +72,41 @@ public class RabbitMqConfig {
                 .with(PARCEL_CREATED_DLQ_ROUTING_KEY);
     }
 
+    /** Parcel lifecycle events that move a dispatch job to IN_PROGRESS, COMPLETED or CANCELLED. */
+    public static final String PARCEL_STATUS_QUEUE = "dispatch.parcel-status.queue";
+    public static final String PARCEL_STATUS_DLQ = "dispatch.parcel-status.dlq";
+    static final List<String> PARCEL_STATUS_ROUTING_KEYS = List.of(
+            "parcel.picked_up",
+            "parcel.in_transit",
+            "parcel.out_for_delivery",
+            "parcel.delivery_failed",
+            "parcel.delivered",
+            "parcel.cancelled",
+            "parcel.returned");
+
+    @Bean
+    public Queue parcelStatusQueue() {
+        return QueueBuilder.durable(PARCEL_STATUS_QUEUE)
+                .withArgument("x-dead-letter-exchange", DLX_NAME)
+                .withArgument("x-dead-letter-routing-key", PARCEL_STATUS_DLQ)
+                .build();
+    }
+
+    @Bean
+    public Queue parcelStatusDlq() {
+        return QueueBuilder.durable(PARCEL_STATUS_DLQ).build();
+    }
+
+    @Bean
+    public Declarables parcelStatusBindings(TopicExchange swiftDropExchange, DirectExchange deadLetterExchange) {
+        List<Declarable> bindings = new ArrayList<>();
+        for (String routingKey : PARCEL_STATUS_ROUTING_KEYS) {
+            bindings.add(BindingBuilder.bind(parcelStatusQueue()).to(swiftDropExchange).with(routingKey));
+        }
+        bindings.add(BindingBuilder.bind(parcelStatusDlq()).to(deadLetterExchange).with(PARCEL_STATUS_DLQ));
+        return new Declarables(bindings);
+    }
+
     @Bean
     public MessageConverter jsonMessageConverter() {
         return new Jackson2JsonMessageConverter();
@@ -89,6 +129,7 @@ public class RabbitMqConfig {
         factory.setMessageConverter(jsonMessageConverter);
         factory.setAutoStartup(autoStartup);
         factory.setDefaultRequeueRejected(false); // Dead-letter routing on fatal/rejected failures
+        factory.setAdviceChain(ListenerRetry.interceptor());
         return factory;
     }
 }
