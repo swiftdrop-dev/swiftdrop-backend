@@ -1,123 +1,190 @@
+# Pull requests and feature branches: test and build only what changed.
+#
+#   changes      path filters decide which services to check; a change to this workflow checks all
+#   test         mvn verify per changed service, JaCoCo coverage uploaded as an artifact
+#   images       docker build (linux/amd64, no push) per changed service, proving the Dockerfile
+#   kubernetes   the local k8s/ manifests still validate
+#
+# Pushes to main are built, scanned, pushed and deployed by deploy.yml.
 name: SwiftDrop Backend CI
 
 on:
-  push:
-    branches: [ main, dev, 'fix/**', 'feature/**' ]
   pull_request:
-    branches: [ main, dev ]
+  push:
+    branches: [dev, 'fix/**', 'feature/**', 'ci/**']
 
 concurrency:
-  group: backend-ci-${{ github.workflow }}-${{ github.ref }}
+  group: backend-ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
+env:
+  JACOCO_VERSION: 0.8.13
+
 jobs:
+  changes:
+    name: Detect changed services
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      services: ${{ steps.matrix.outputs.services }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            shared:
+              - .github/workflows/ci.yml
+            api-gateway:
+              - api-gateway/**
+            auth-service:
+              - services/auth-service/**
+            parcel-service:
+              - services/parcel-service/**
+            pricing-service:
+              - services/pricing-service/**
+            merchant-service:
+              - services/merchant-service/**
+            dispatch-service:
+              - services/dispatch-service/**
+            courier-service:
+              - services/courier-service/**
+            tracking-service:
+              - services/tracking-service/**
+            notification-service:
+              - services/notification-service/**
+            reporting-service:
+              - services/reporting-service/**
+      # webhook-service is an unused shell with its own workflow; it is never deployed.
+      - name: build matrix
+        id: matrix
+        env:
+          CHANGED: ${{ steps.filter.outputs.changes }}
+          SHARED: ${{ steps.filter.outputs.shared }}
+        run: |
+          all='[
+            {"name":"api-gateway","path":"api-gateway"},
+            {"name":"auth-service","path":"services/auth-service"},
+            {"name":"parcel-service","path":"services/parcel-service"},
+            {"name":"pricing-service","path":"services/pricing-service"},
+            {"name":"merchant-service","path":"services/merchant-service"},
+            {"name":"dispatch-service","path":"services/dispatch-service","postgres":true},
+            {"name":"courier-service","path":"services/courier-service"},
+            {"name":"tracking-service","path":"services/tracking-service"},
+            {"name":"notification-service","path":"services/notification-service"},
+            {"name":"reporting-service","path":"services/reporting-service"}
+          ]'
+          if [[ "$SHARED" == "true" ]]; then
+            services="$(jq -c . <<< "$all")"
+          else
+            services="$(jq -c --argjson changed "$CHANGED" '[.[] | select(.name as $n | $changed | index($n))]' <<< "$all")"
+          fi
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+          echo "Services to check: $(jq -r 'map(.name) | join(", ") | if . == "" then "none" else . end' <<< "$services")" >> "$GITHUB_STEP_SUMMARY"
+
   test:
-    name: Test ${{ matrix.name }}
+    name: Test ${{ matrix.service.name }}
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        # webhook-service is an unused shell and its context test requires RabbitMQ.
-        include:
-          - name: API Gateway
-            path: api-gateway
-          - name: Auth Service
-            path: services/auth-service
-          - name: Merchant Service
-            path: services/merchant-service
-          - name: Parcel Service
-            path: services/parcel-service
-          - name: Pricing Service
-            path: services/pricing-service
-          - name: Dispatch Service
-            path: services/dispatch-service
-            postgres: true
-          - name: Courier Service
-            path: services/courier-service
-          - name: Tracking Service
-            path: services/tracking-service
-          - name: Notification Service
-            path: services/notification-service
-          - name: Reporting Service
-            path: services/reporting-service
-
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '21'
-          distribution: 'temurin'
+          distribution: temurin
           cache: maven
-          cache-dependency-path: ${{ matrix.path }}/pom.xml
+          cache-dependency-path: ${{ matrix.service.path }}/pom.xml
 
       # Dispatch migration tests start a private cluster with initdb. They do not use Neon.
       - name: Install PostgreSQL for dispatch migration tests
-        if: matrix.postgres
+        if: matrix.service.postgres
         run: |
           sudo DEBIAN_FRONTEND=noninteractive apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql
 
-      - name: Run Maven tests
-        working-directory: ${{ matrix.path }}
-        run: ./mvnw -B -ntp test
+      # Most POMs do not configure JaCoCo, so it is added from the command line. A POM that already
+      # binds it (pricing-service) runs as is, to avoid attaching the agent twice.
+      - name: mvn verify with coverage
+        working-directory: ${{ matrix.service.path }}
+        run: |
+          if grep -q jacoco-maven-plugin pom.xml; then
+            ./mvnw -B -ntp verify
+          else
+            ./mvnw -B -ntp "org.jacoco:jacoco-maven-plugin:${JACOCO_VERSION}:prepare-agent" verify \
+              "org.jacoco:jacoco-maven-plugin:${JACOCO_VERSION}:report"
+          fi
+
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-${{ matrix.service.name }}
+          path: |
+            ${{ matrix.service.path }}/target/surefire-reports
+            ${{ matrix.service.path }}/target/site/jacoco
+          retention-days: 14
+          if-no-files-found: ignore
+
+  images:
+    name: Build ${{ matrix.service.name }} image
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build image without pushing
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.service.path }}
+          platforms: linux/amd64
+          push: false
+          tags: swiftdrop/${{ matrix.service.name }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service.name }}
 
   kubernetes:
     name: Validate Kubernetes manifests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install kubectl
         run: |
           curl -fsSL -o /tmp/kubectl "https://dl.k8s.io/release/v1.29.0/bin/linux/amd64/kubectl"
           chmod +x /tmp/kubectl
           sudo mv /tmp/kubectl /usr/local/bin/kubectl
-
       - name: Validate manifests, images, probes, and secret references
         run: ./scripts/validate-k8s.sh
 
-  images:
-    name: Build ${{ matrix.name }} image
+  # One stable check name for branch protection, whatever the matrix contained.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [changes, test, images, kubernetes]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: api-gateway
-            context: api-gateway
-          - name: auth-service
-            context: services/auth-service
-          - name: parcel-service
-            context: services/parcel-service
-          - name: pricing-service
-            context: services/pricing-service
-          - name: merchant-service
-            context: services/merchant-service
-          - name: dispatch-service
-            context: services/dispatch-service
-          - name: courier-service
-            context: services/courier-service
-          - name: tracking-service
-            context: services/tracking-service
-          - name: notification-service
-            context: services/notification-service
-          - name: reporting-service
-            context: services/reporting-service
+    timeout-minutes: 2
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Build image without pushing
+      - name: All required jobs succeeded or were skipped
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
-          tag="$(tr -d '[:space:]' < k8s/IMAGE_TAG)"
-          docker build --tag "swiftdrop/${{ matrix.name }}:${tag}" "${{ matrix.context }}"
+          echo "$RESULTS"
+          jq -e 'all(. == "success" or . == "skipped")' <<< "$RESULTS"
