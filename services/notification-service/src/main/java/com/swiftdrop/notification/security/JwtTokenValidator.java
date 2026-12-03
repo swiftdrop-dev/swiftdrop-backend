@@ -68,7 +68,7 @@ public final class JwtTokenValidator {
                 email = subject;
             }
 
-            return new UserPrincipal(userId, email, role.toLowerCase(java.util.Locale.ROOT));
+            return new UserPrincipal(userId, email, role.toLowerCase(java.util.Locale.ROOT), expiration.toInstant());
         } catch (RuntimeException exception) {
             throw new JwtTokenValidationException();
         }
