@@ -55,6 +55,8 @@ public class SecurityConfig {
                         }))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // Async dispatches of SSE streams belong to a request that was already authorized.
+                        .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC).permitAll()
                         .requestMatchers("/actuator/**", "/error", "/swagger-ui/**", "/v3/api-docs/**", "/ws-tracking/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/tracking/public/**").permitAll()
                         .anyRequest().authenticated()

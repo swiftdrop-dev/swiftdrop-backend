@@ -1,13 +1,20 @@
 package com.swiftdrop.notification.exception;
 
+import java.util.Arrays;
+import java.util.Map;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-
-import java.util.Map;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -60,6 +67,53 @@ public class GlobalExceptionHandler {
                         "message", ex.getMessage()
                 )
         ));
+    }
+
+    // Framework-level client errors 
+    // must not fall through to the 500 catch-all below.
+    @ExceptionHandler({
+            NoResourceFoundException.class,
+            HttpRequestMethodNotSupportedException.class,
+            HttpMediaTypeNotSupportedException.class,
+            ServletRequestBindingException.class,
+            MethodArgumentTypeMismatchException.class,
+            HttpMessageNotReadableException.class,
+            org.springframework.web.server.ResponseStatusException.class
+    })
+    public ResponseEntity<Map<String, Object>> handleClientError(Exception ex) {
+        HttpStatus status = clientErrorStatus(ex);
+        String message = clientErrorMessage(ex);
+        log.warn("Client error ({}): {}", status.value(), message);
+        return ResponseEntity.status(status).body(Map.of(
+                "success", false,
+                "error", Map.of("code", status.name(), "message", message)
+        ));
+    }
+
+    private static HttpStatus clientErrorStatus(Exception ex) {
+        if (ex instanceof org.springframework.web.ErrorResponse errorResponse) {
+            return HttpStatus.valueOf(errorResponse.getStatusCode().value());
+        }
+        return HttpStatus.BAD_REQUEST;
+    }
+
+    private static String clientErrorMessage(Exception ex) {
+        if (ex instanceof MethodArgumentTypeMismatchException mismatch) {
+            String message = "Invalid value '" + mismatch.getValue() + "' for parameter '" + mismatch.getName() + "'";
+            Class<?> requiredType = mismatch.getRequiredType();
+            if (requiredType != null && requiredType.isEnum()) {
+                message += ". Allowed values: " + Arrays.toString(requiredType.getEnumConstants());
+            }
+            return message;
+        }
+        if (ex instanceof HttpMessageNotReadableException) {
+            return "Malformed or unreadable request body";
+        }
+        if (ex instanceof org.springframework.web.ErrorResponse errorResponse
+                && errorResponse.getBody().getDetail() != null) {
+            return errorResponse.getBody().getDetail();
+        }
+        return "Bad request";
     }
 
     @ExceptionHandler(Exception.class)
