@@ -235,7 +235,11 @@ def check_rendered(docs: list[dict], cloud: bool) -> None:
 
 
 def check_sources() -> None:
-    gateway = (ROOT / "api-gateway/src/main/java/com/swiftdrop/gateway/controller/GatewayProxyController.java").read_text()
+    # Request headers are copied by GatewayProxyController through ForwardedRequestHeaders.
+    gateway = "\n".join(
+        (ROOT / "api-gateway/src/main/java/com/swiftdrop/gateway/controller" / name).read_text()
+        for name in ("GatewayProxyController.java", "ForwardedRequestHeaders.java")
+        if (ROOT / "api-gateway/src/main/java/com/swiftdrop/gateway/controller" / name).exists())
     if "X-Dispatch-Service-Token" not in gateway or "headers.remove(\"X-Dispatch-Service-Token\")" not in gateway:
         fail("API Gateway does not strip X-Dispatch-Service-Token")
     kustomization = (K8S / "kustomization.yaml").read_text()
