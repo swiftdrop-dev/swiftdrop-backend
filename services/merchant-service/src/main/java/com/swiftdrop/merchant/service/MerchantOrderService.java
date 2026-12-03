@@ -81,7 +81,7 @@ public class MerchantOrderService {
 
         if (currentUserId != null) {
             Merchant merchant = merchantRepository.findByUserId(currentUserId)
-                    .orElseThrow(() -> new UnauthenticatedException("No merchant profile associated with authenticated user"));
+                    .orElseThrow(() -> new UnauthorizedException("No merchant profile associated with authenticated user"));
             verifyMerchantApproved(merchant);
             return merchant;
         }

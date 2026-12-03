@@ -10,6 +10,13 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.ServletRequestBindingException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+import java.util.Arrays;
 
 /**
  * Converts exceptions into consistent JSON error responses.
@@ -78,6 +85,48 @@ public class GlobalExceptionHandler {
         }
 
         return errorResponse(status, msg);
+    }
+
+    // Framework-level client errors (unknown route, wrong method, bad parameter or body)
+    // must not fall through to the 500 catch-all below.
+    @ExceptionHandler({
+            NoResourceFoundException.class,
+            HttpRequestMethodNotSupportedException.class,
+            HttpMediaTypeNotSupportedException.class,
+            ServletRequestBindingException.class,
+            MethodArgumentTypeMismatchException.class,
+            HttpMessageNotReadableException.class
+    })
+    public ResponseEntity<Map<String, Object>> handleClientError(Exception ex) {
+        HttpStatus status = clientErrorStatus(ex);
+        String message = clientErrorMessage(ex);
+        return errorResponse(status, message);
+    }
+
+    private static HttpStatus clientErrorStatus(Exception ex) {
+        if (ex instanceof org.springframework.web.ErrorResponse errorResponse) {
+            return HttpStatus.valueOf(errorResponse.getStatusCode().value());
+        }
+        return HttpStatus.BAD_REQUEST;
+    }
+
+    private static String clientErrorMessage(Exception ex) {
+        if (ex instanceof MethodArgumentTypeMismatchException mismatch) {
+            String message = "Invalid value '" + mismatch.getValue() + "' for parameter '" + mismatch.getName() + "'";
+            Class<?> requiredType = mismatch.getRequiredType();
+            if (requiredType != null && requiredType.isEnum()) {
+                message += ". Allowed values: " + Arrays.toString(requiredType.getEnumConstants());
+            }
+            return message;
+        }
+        if (ex instanceof HttpMessageNotReadableException) {
+            return "Malformed or unreadable request body";
+        }
+        if (ex instanceof org.springframework.web.ErrorResponse errorResponse
+                && errorResponse.getBody().getDetail() != null) {
+            return errorResponse.getBody().getDetail();
+        }
+        return "Bad request";
     }
 
     // ── Catch-all — do not expose internal details ─────────────
