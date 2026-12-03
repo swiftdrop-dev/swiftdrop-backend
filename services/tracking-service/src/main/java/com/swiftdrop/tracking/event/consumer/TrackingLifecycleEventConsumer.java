@@ -5,10 +5,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.tracking.config.RabbitMqConfig;
 import com.swiftdrop.tracking.entity.TrackingEvent;
 import com.swiftdrop.tracking.repository.TrackingEventRepository;
+import com.swiftdrop.tracking.service.TrackingStateService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,10 +28,18 @@ public class TrackingLifecycleEventConsumer {
 
     private final TrackingEventRepository repository;
     private final ObjectMapper objectMapper;
+    private final TrackingStateService trackingStateService;
 
     public TrackingLifecycleEventConsumer(TrackingEventRepository repository, ObjectMapper objectMapper) {
+        this(repository, objectMapper, null);
+    }
+
+    @Autowired
+    public TrackingLifecycleEventConsumer(TrackingEventRepository repository, ObjectMapper objectMapper,
+                                          TrackingStateService trackingStateService) {
         this.repository = repository;
         this.objectMapper = objectMapper;
+        this.trackingStateService = trackingStateService;
     }
 
     @RabbitListener(queues = RabbitMqConfig.TRACKING_QUEUE)
@@ -129,8 +139,12 @@ public class TrackingLifecycleEventConsumer {
         );
 
         try {
-            repository.save(event);
+            TrackingEvent saved = repository.save(event);
             log.info("Persisted tracking event [tracking={}, status={}, eventId={}]", trackingNumber, status, eventId);
+            if (trackingStateService != null) {
+                // Same transaction: projection and event log stay consistent; live push happens after commit.
+                trackingStateService.onEventRecorded(saved != null ? saved : event);
+            }
         } catch (DataIntegrityViolationException e) {
             log.info("Tracking event [eventId={}] concurrent duplicate prevented by constraint", eventId);
         }

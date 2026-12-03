@@ -1,24 +1,30 @@
 package com.swiftdrop.tracking.security;
 
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.userdetails.UserDetails;
-
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
-/** Authenticated identity holding canonical user UUID, email, and normalized role. */
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.UserDetails;
+
+
 public final class UserPrincipal implements UserDetails {
 
     private final UUID id;
     private final String email;
     private final String role;
+    private final java.time.Instant expiresAt;
 
     public UserPrincipal(UUID id, String email, String role) {
+        this(id, email, role, null);
+    }
+
+    public UserPrincipal(UUID id, String email, String role, java.time.Instant expiresAt) {
         this.id = id;
         this.email = email;
         this.role = role;
+        this.expiresAt = expiresAt;
     }
 
     public UUID getId() { return id; }
@@ -26,6 +32,9 @@ public final class UserPrincipal implements UserDetails {
     public String getEmail() { return email; }
 
     public String getRole() { return role; }
+
+    //Expiry of the bearer token that established this identity; long-lived streams close at this instant
+    public java.time.Instant getExpiresAt() { return expiresAt; }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {

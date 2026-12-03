@@ -20,24 +20,11 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
-import java.util.Enumeration;
-import java.util.Set;
 
 @RestController
 public class GatewayProxyController {
 
     private static final Logger log = LoggerFactory.getLogger(GatewayProxyController.class);
-    private static final Set<String> FORWARDED_REQUEST_HEADERS = Set.of(
-            HttpHeaders.AUTHORIZATION.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.ACCEPT.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.CONTENT_TYPE.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.IF_MATCH.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.IF_NONE_MATCH.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.IF_MODIFIED_SINCE.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.IF_UNMODIFIED_SINCE.toLowerCase(java.util.Locale.ROOT),
-            "idempotency-key",
-            "x-api-key"
-    );
 
     private final RestClient restClient;
     private final String merchantServiceUrl;
@@ -183,6 +170,10 @@ public class GatewayProxyController {
         if (authCheck != null) {
             return authCheck;
         }
+        ResponseEntity<byte[]> courierAccess = checkCourierAccess(path);
+        if (courierAccess != null) {
+            return courierAccess;
+        }
 
         String targetBaseUrl;
 
@@ -277,35 +268,7 @@ public class GatewayProxyController {
     }
 
     void copyHeaders(HttpServletRequest request, HttpHeaders headers) {
-        Enumeration<String> headerNames = request.getHeaderNames();
-        while (headerNames != null && headerNames.hasMoreElements()) {
-            String name = headerNames.nextElement();
-            if (name == null || !FORWARDED_REQUEST_HEADERS.contains(name.toLowerCase(java.util.Locale.ROOT))) {
-                continue;
-            }
-            Enumeration<String> values = request.getHeaders(name);
-            while (values.hasMoreElements()) {
-                headers.add(name, values.nextElement());
-            }
-        }
-
-        // Strip any client-supplied user identity headers to prevent spoofing
-        headers.remove("X-User-Id");
-        headers.remove("x-user-id");
-        headers.remove("X-User-Roles");
-        headers.remove("x-user-roles");
-        headers.remove("X-User-Email");
-        headers.remove("x-user-email");
-
-        org.springframework.security.core.Authentication auth =
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof com.swiftdrop.gateway.security.AuthenticatedJwtPrincipal principal) {
-            headers.set("X-User-Id", principal.subject());
-            headers.set("X-User-Roles", principal.role());
-            if (principal.email() != null && !principal.email().isBlank()) {
-                headers.set("X-User-Email", principal.email());
-            }
-        }
+        ForwardedRequestHeaders.copy(request, headers);
     }
 
     private ResponseEntity<byte[]> checkAuthorization(String path) {
@@ -351,5 +314,38 @@ public class GatewayProxyController {
         }
 
         return null;
+    }
+
+    private ResponseEntity<byte[]> checkCourierAccess(String path) {
+        boolean selfService = path.equals("/api/v1/couriers/me") || path.startsWith("/api/v1/couriers/me/")
+                || path.startsWith("/api/v1/tracking/couriers/me/");
+        boolean directory = path.equals("/api/v1/couriers")
+                || (path.startsWith("/api/v1/couriers/")
+                && !selfService
+                && !path.equals("/api/v1/couriers/summary"));
+        if (!selfService && !directory) {
+            return null;
+        }
+
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof com.swiftdrop.gateway.security.AuthenticatedJwtPrincipal principal)) {
+            return ResponseEntity.status(401)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"success\":false,\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"Authentication required\"}}"
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+
+        String role = principal.role() != null ? principal.role().toUpperCase(java.util.Locale.ROOT) : "";
+        boolean allowed = selfService
+                ? role.contains("COURIER") || role.contains("ADMIN")
+                : role.contains("DISPATCHER") || role.contains("ADMIN");
+        if (allowed) {
+            return null;
+        }
+        return ResponseEntity.status(403)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"success\":false,\"error\":{\"code\":\"FORBIDDEN\",\"message\":\"Access denied\"}}"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 }
