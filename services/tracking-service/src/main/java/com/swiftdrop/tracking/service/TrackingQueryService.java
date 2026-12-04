@@ -246,8 +246,8 @@ public class TrackingQueryService {
         }
         String s = status.trim().toLowerCase();
         return switch (s) {
-            case "created", "pending_dispatch" -> "pending";
-            case "assigned_pending_acceptance", "accepted" -> "assigned";
+            case "created", "pending_dispatch", "assigned_pending_acceptance" -> "pending";
+            case "accepted" -> "assigned";
             case "failed" -> "delivery_failed";
             default -> s;
         };

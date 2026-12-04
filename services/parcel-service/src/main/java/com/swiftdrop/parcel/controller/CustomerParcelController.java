@@ -1,7 +1,9 @@
 package com.swiftdrop.parcel.controller;
 
 import com.swiftdrop.parcel.dto.request.CreateParcelBookingRequest;
+import com.swiftdrop.parcel.dto.request.ParcelFeedbackRequest;
 import com.swiftdrop.parcel.dto.response.ParcelBookingResponse;
+import com.swiftdrop.parcel.dto.response.ParcelFeedbackResponse;
 import com.swiftdrop.parcel.dto.response.ParcelPageResponse;
 import com.swiftdrop.parcel.entity.Parcel;
 import com.swiftdrop.parcel.exception.InvalidRequestException;
@@ -89,6 +91,25 @@ public class CustomerParcelController {
                 .orElseThrow(() -> new ParcelNotFoundException(trackingNumber));
         assertCanRead(parcel, trackingNumber);
         return ResponseEntity.ok(toBookingResponse(parcel));
+    }
+
+    @PostMapping("/{id}/feedback")
+    public ResponseEntity<ParcelFeedbackResponse> submitFeedback(
+            @PathVariable String id,
+            @Valid @RequestBody ParcelFeedbackRequest request) {
+        String customerId = resolveUserId();
+        ParcelFeedbackResponse response = parcelBookingService.submitFeedback(
+                id, customerId, request.rating(), request.comment());
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED).body(response);
+    }
+
+    @GetMapping("/{id}/feedback")
+    public ResponseEntity<ParcelFeedbackResponse> getFeedback(@PathVariable String id) {
+        UserPrincipal principal = CurrentUser.require();
+        return parcelBookingService.getFeedback(
+                        id, principal.getId().toString(), CurrentUser.canReadAnyParcel(principal))
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     private String resolveUserId() {

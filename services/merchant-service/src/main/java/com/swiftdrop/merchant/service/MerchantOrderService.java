@@ -15,6 +15,7 @@ import com.swiftdrop.merchant.entity.Merchant;
 import com.swiftdrop.merchant.entity.MerchantApiCredential;
 import com.swiftdrop.merchant.entity.MerchantOrder;
 import com.swiftdrop.merchant.entity.enums.MerchantStatus;
+import com.swiftdrop.merchant.exception.IdempotencyConflictException;
 import com.swiftdrop.merchant.exception.ResourceNotFoundException;
 import com.swiftdrop.merchant.exception.UnauthenticatedException;
 import com.swiftdrop.merchant.exception.UnauthorizedException;
@@ -152,8 +153,13 @@ public class MerchantOrderService {
             Optional<MerchantOrder> existingByIdempotency = merchantOrderRepository
                     .findByMerchantIdAndIdempotencyKey(merchant.getId(), idempotencyKey.trim());
             if (existingByIdempotency.isPresent()) {
+                MerchantOrder existing = existingByIdempotency.get();
+                if (!matchesIdempotentPayload(existing, request)) {
+                    throw new IdempotencyConflictException(
+                            "Idempotency-Key was already used with a different order payload");
+                }
                 log.info("Idempotent order playback for merchant [{}] and key [{}]", merchant.getId(), idempotencyKey);
-                return toResponse(existingByIdempotency.get());
+                return toResponse(existing);
             }
         }
 
@@ -262,6 +268,29 @@ public class MerchantOrderService {
         if (req.getWeightKg() == null || req.getWeightKg().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Weight must be greater than zero");
         }
+    }
+
+    private boolean matchesIdempotentPayload(MerchantOrder existing, MerchantOrderCreateRequest request) {
+        if (request.getMerchantOrderRef() != null && !request.getMerchantOrderRef().isBlank()
+                && existing.getMerchantOrderRef() != null
+                && !request.getMerchantOrderRef().trim().equals(existing.getMerchantOrderRef())) {
+            return false;
+        }
+        if (request.getRecipient() != null) {
+            if (request.getRecipient().name() != null && existing.getRecipientName() != null
+                    && !request.getRecipient().name().trim().equals(existing.getRecipientName())) {
+                return false;
+            }
+            if (request.getRecipient().phone() != null && existing.getRecipientPhone() != null
+                    && !request.getRecipient().phone().trim().equals(existing.getRecipientPhone())) {
+                return false;
+            }
+        }
+        if (request.getWeightKg() != null && existing.getWeightKg() != null
+                && request.getWeightKg().compareTo(existing.getWeightKg()) != 0) {
+            return false;
+        }
+        return true;
     }
 
     @Transactional(readOnly = true)

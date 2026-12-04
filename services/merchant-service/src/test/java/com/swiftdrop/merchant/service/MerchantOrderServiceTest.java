@@ -13,6 +13,7 @@ import com.swiftdrop.merchant.entity.Merchant;
 import com.swiftdrop.merchant.entity.MerchantApiCredential;
 import com.swiftdrop.merchant.entity.MerchantOrder;
 import com.swiftdrop.merchant.entity.enums.MerchantStatus;
+import com.swiftdrop.merchant.exception.IdempotencyConflictException;
 import com.swiftdrop.merchant.exception.ResourceNotFoundException;
 import com.swiftdrop.merchant.exception.UnauthenticatedException;
 import com.swiftdrop.merchant.exception.UnauthorizedException;
@@ -202,6 +203,31 @@ class MerchantOrderServiceTest {
         MerchantOrderResponse response = merchantOrderService.createOrder(approvedMerchant, req, "existing-key");
         assertNotNull(response);
         assertEquals("ORD-EXISTING", response.merchantOrderRef());
+        verify(parcelServiceClient, never()).bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void shouldThrowIdempotencyConflictWhenKeyReusedWithDifferentPayload() {
+        MerchantOrder existing = new MerchantOrder();
+        existing.setId(UUID.randomUUID());
+        existing.setMerchant(approvedMerchant);
+        existing.setMerchantOrderRef("ORD-EXISTING");
+        existing.setTrackingNumber("SWF-2026-EXISTING");
+        existing.setParcelId("prc_existing");
+        existing.setStatus("CREATED");
+        existing.setRecipientName("Bob");
+        existing.setRecipientPhone("+94771111111");
+        existing.setWeightKg(new BigDecimal("1.000"));
+
+        when(merchantOrderRepository.findByMerchantIdAndIdempotencyKey(approvedMerchant.getId(), "existing-key"))
+                .thenReturn(Optional.of(existing));
+
+        MerchantOrderCreateRequest conflicting = new MerchantOrderCreateRequest();
+        conflicting.setMerchantOrderRef("ORD-DIFFERENT");
+        conflicting.setWeightKg(new BigDecimal("2.500"));
+
+        assertThrows(IdempotencyConflictException.class,
+                () -> merchantOrderService.createOrder(approvedMerchant, conflicting, "existing-key"));
         verify(parcelServiceClient, never()).bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
