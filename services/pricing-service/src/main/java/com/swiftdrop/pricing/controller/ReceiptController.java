@@ -28,10 +28,14 @@ public class ReceiptController {
 
     @GetMapping("/{trackingNumber}")
     @Operation(summary = "Download official parcel receipt as PDF", description = "Streams a dynamically generated PDF document")
-    public ResponseEntity<byte[]> downloadReceipt(@PathVariable String trackingNumber) {
+    public ResponseEntity<byte[]> downloadReceipt(
+            @PathVariable String trackingNumber,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
         UserPrincipal principal = requirePrincipal();
 
-        ParcelResponseDto parcel = parcelServiceClient.getParcelByTrackingNumber(trackingNumber);
+        ParcelResponseDto parcel = (authorizationHeader != null && !authorizationHeader.isBlank())
+                ? parcelServiceClient.getParcelByTrackingNumber(trackingNumber, authorizationHeader)
+                : parcelServiceClient.getParcelByTrackingNumber(trackingNumber);
         if (parcel == null) {
             throw new com.swiftdrop.pricing.exception.ResourceNotFoundException("Parcel not found: " + trackingNumber);
         }

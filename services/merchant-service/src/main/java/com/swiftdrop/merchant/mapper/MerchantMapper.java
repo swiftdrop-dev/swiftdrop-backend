@@ -79,6 +79,10 @@ public class MerchantMapper {
     }
 
     public MerchantSummaryResponse toSummaryResponse(Merchant merchant) {
+        return toSummaryResponse(merchant, 0L);
+    }
+
+    public MerchantSummaryResponse toSummaryResponse(Merchant merchant, long orderCount) {
         if (merchant == null) {
             return null;
         }
@@ -92,7 +96,18 @@ public class MerchantMapper {
         response.setBusinessType(merchant.getBusinessType());
         response.setStatus(merchant.getStatus());
         response.setPricingTier(merchant.getPricingTier());
+        response.setOrderCount(orderCount);
         response.setCreatedAt(merchant.getCreatedAt());
+
+        if (merchant.getContacts() != null && !merchant.getContacts().isEmpty()) {
+            MerchantContact primary = merchant.getContacts().stream()
+                    .filter(c -> c.getContactType() != null && "PRIMARY".equalsIgnoreCase(c.getContactType().name()))
+                    .findFirst()
+                    .orElse(merchant.getContacts().get(0));
+            response.setPrimaryContactName(primary.getName());
+            response.setPrimaryContactEmail(primary.getEmail());
+            response.setPrimaryContactPhone(primary.getPhone());
+        }
 
         return response;
     }

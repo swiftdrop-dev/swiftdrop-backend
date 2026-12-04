@@ -3,13 +3,17 @@ package com.swiftdrop.merchant.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.merchant.dto.response.ApiKeyCreatedResponse;
 import com.swiftdrop.merchant.dto.response.MerchantResponse;
+import com.swiftdrop.merchant.dto.response.MerchantSummaryResponse;
 import com.swiftdrop.merchant.entity.Merchant;
+import com.swiftdrop.merchant.entity.MerchantContact;
+import com.swiftdrop.merchant.entity.enums.ContactType;
 import com.swiftdrop.merchant.entity.enums.MerchantStatus;
 import com.swiftdrop.merchant.entity.enums.PricingTier;
 import com.swiftdrop.merchant.exception.InvalidStateTransitionException;
 import com.swiftdrop.merchant.mapper.MerchantMapper;
 import com.swiftdrop.merchant.repository.MerchantAuditLogRepository;
 import com.swiftdrop.merchant.repository.MerchantDocumentRepository;
+import com.swiftdrop.merchant.repository.MerchantOrderRepository;
 import com.swiftdrop.merchant.repository.MerchantRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +23,11 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -47,6 +55,9 @@ class MerchantAdminServiceTest {
 
     @Mock
     private OutboxEventService outboxEventService;
+
+    @Mock
+    private MerchantOrderRepository merchantOrderRepository;
 
     @Spy
     private MerchantMapper merchantMapper = new MerchantMapper();
@@ -157,5 +168,50 @@ class MerchantAdminServiceTest {
         // Standard GET detail mapping must never expose initialApiKey
         MerchantResponse subsequentDetail = merchantMapper.toMerchantResponse(merchant);
         assertThat(subsequentDetail.getInitialApiKey()).isNull();
+    }
+
+    @Test
+    @DisplayName("Should populate real order counts and primary contact fields in MerchantSummaryResponse")
+    void testGetAllMerchants_PopulatesRealOrderCountsAndContacts() {
+        UUID merchantWithOrdersId = UUID.randomUUID();
+        Merchant merchantWithOrders = new Merchant();
+        merchantWithOrders.setId(merchantWithOrdersId);
+        merchantWithOrders.setBusinessName("Busy Store");
+        merchantWithOrders.setStatus(MerchantStatus.APPROVED);
+        merchantWithOrders.setPricingTier(PricingTier.GOLD);
+
+        MerchantContact primary = new MerchantContact();
+        primary.setContactType(ContactType.PRIMARY);
+        primary.setName("Nimal Perera");
+        primary.setEmail("nimal@busystore.lk");
+        primary.setPhone("+94771234567");
+        merchantWithOrders.addContact(primary);
+
+        UUID merchantWithoutOrdersId = UUID.randomUUID();
+        Merchant merchantWithoutOrders = new Merchant();
+        merchantWithoutOrders.setId(merchantWithoutOrdersId);
+        merchantWithoutOrders.setBusinessName("New Store");
+        merchantWithoutOrders.setStatus(MerchantStatus.SUBMITTED);
+        merchantWithoutOrders.setPricingTier(PricingTier.STANDARD);
+
+        PageRequest pageable = PageRequest.of(0, 20);
+        when(merchantRepository.findAll(pageable))
+                .thenReturn(new PageImpl<>(List.of(merchantWithOrders, merchantWithoutOrders), pageable, 2));
+        when(merchantOrderRepository.countOrdersByMerchantIds(List.of(merchantWithOrdersId, merchantWithoutOrdersId)))
+                .thenReturn(List.<Object[]>of(new Object[]{merchantWithOrdersId, 5L}));
+
+        Page<MerchantSummaryResponse> result = adminService.getAllMerchants(null, pageable);
+
+        assertThat(result.getContent()).hasSize(2);
+        MerchantSummaryResponse busy = result.getContent().get(0);
+        assertThat(busy.getOrderCount()).isEqualTo(5L);
+        assertThat(busy.getPrimaryContactName()).isEqualTo("Nimal Perera");
+        assertThat(busy.getPrimaryContactEmail()).isEqualTo("nimal@busystore.lk");
+        assertThat(busy.getPrimaryContactPhone()).isEqualTo("+94771234567");
+
+        MerchantSummaryResponse empty = result.getContent().get(1);
+        assertThat(empty.getOrderCount()).isEqualTo(0L);
+        assertThat(empty.getPrimaryContactName()).isNull();
+        assertThat(empty.getPrimaryContactEmail()).isNull();
     }
 }

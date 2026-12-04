@@ -19,9 +19,11 @@ import com.swiftdrop.merchant.exception.ResourceNotFoundException;
 import com.swiftdrop.merchant.mapper.MerchantMapper;
 import com.swiftdrop.merchant.repository.MerchantAuditLogRepository;
 import com.swiftdrop.merchant.repository.MerchantDocumentRepository;
+import com.swiftdrop.merchant.repository.MerchantOrderRepository;
 import com.swiftdrop.merchant.repository.MerchantRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -46,6 +48,7 @@ public class MerchantAdminService {
     private final OutboxEventService outboxEventService;
     private final MerchantMapper merchantMapper;
     private final ObjectMapper objectMapper;
+    private final MerchantOrderRepository merchantOrderRepository;
 
     public MerchantAdminService(MerchantRepository merchantRepository,
                                 MerchantDocumentRepository documentRepository,
@@ -54,6 +57,19 @@ public class MerchantAdminService {
                                 OutboxEventService outboxEventService,
                                 MerchantMapper merchantMapper,
                                 ObjectMapper objectMapper) {
+        this(merchantRepository, documentRepository, auditLogRepository, credentialService,
+                outboxEventService, merchantMapper, objectMapper, null);
+    }
+
+    @Autowired
+    public MerchantAdminService(MerchantRepository merchantRepository,
+                                MerchantDocumentRepository documentRepository,
+                                MerchantAuditLogRepository auditLogRepository,
+                                MerchantCredentialService credentialService,
+                                OutboxEventService outboxEventService,
+                                MerchantMapper merchantMapper,
+                                ObjectMapper objectMapper,
+                                MerchantOrderRepository merchantOrderRepository) {
         this.merchantRepository = merchantRepository;
         this.documentRepository = documentRepository;
         this.auditLogRepository = auditLogRepository;
@@ -61,20 +77,43 @@ public class MerchantAdminService {
         this.outboxEventService = outboxEventService;
         this.merchantMapper = merchantMapper;
         this.objectMapper = objectMapper;
+        this.merchantOrderRepository = merchantOrderRepository;
     }
 
     @Transactional(readOnly = true)
     public Page<MerchantSummaryResponse> getPendingMerchants(Pageable pageable) {
-        return merchantRepository.findByStatusIn(Arrays.asList(MerchantStatus.SUBMITTED, MerchantStatus.UNDER_REVIEW), pageable)
-                .map(merchantMapper::toSummaryResponse);
+        Page<Merchant> page = merchantRepository.findByStatusIn(
+                Arrays.asList(MerchantStatus.SUBMITTED, MerchantStatus.UNDER_REVIEW), pageable);
+        return mapSummaryPageWithOrderCounts(page);
     }
 
     @Transactional(readOnly = true)
     public Page<MerchantSummaryResponse> getAllMerchants(MerchantStatus status, Pageable pageable) {
-        if (status != null) {
-            return merchantRepository.findByStatus(status, pageable).map(merchantMapper::toSummaryResponse);
+        Page<Merchant> page = status != null
+                ? merchantRepository.findByStatus(status, pageable)
+                : merchantRepository.findAll(pageable);
+        return mapSummaryPageWithOrderCounts(page);
+    }
+
+    private Page<MerchantSummaryResponse> mapSummaryPageWithOrderCounts(Page<Merchant> page) {
+        Map<UUID, Long> countsByMerchantId = new java.util.HashMap<>();
+        if (merchantOrderRepository != null && !page.isEmpty()) {
+            List<UUID> merchantIds = page.getContent().stream()
+                    .map(Merchant::getId)
+                    .filter(java.util.Objects::nonNull)
+                    .toList();
+            if (!merchantIds.isEmpty()) {
+                List<Object[]> rows = merchantOrderRepository.countOrdersByMerchantIds(merchantIds);
+                if (rows != null) {
+                    for (Object[] row : rows) {
+                        if (row != null && row.length >= 2 && row[0] instanceof UUID id && row[1] instanceof Number count) {
+                            countsByMerchantId.put(id, count.longValue());
+                        }
+                    }
+                }
+            }
         }
-        return merchantRepository.findAll(pageable).map(merchantMapper::toSummaryResponse);
+        return page.map(m -> merchantMapper.toSummaryResponse(m, countsByMerchantId.getOrDefault(m.getId(), 0L)));
     }
 
     @Transactional

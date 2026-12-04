@@ -126,6 +126,11 @@ public class NotificationLifecycleEventConsumer {
         }
 
         String recipientId = resolveRecipientId(payload);
+        if (recipientId == null || recipientId.isBlank()) {
+            log.warn("Ignoring notification event [eventId={}, type={}] with missing recipient identifier for parcel [{}]",
+                    eventId, notificationType, trackingNumber);
+            return;
+        }
         String recipientEmail = getString(payload, "senderEmail");
         if (recipientEmail == null) recipientEmail = getString(payload, "recipientEmail");
         String recipientPhone = getString(payload, "senderPhone");
@@ -136,10 +141,6 @@ public class NotificationLifecycleEventConsumer {
             String otpCode = getString(payload, "otpCode");
             if (otpCode == null || otpCode.isBlank()) {
                 log.warn("Ignoring DELIVERY_OTP event [eventId={}] with missing otpCode for parcel [{}]", eventId, trackingNumber);
-                return;
-            }
-            if ("cust_anonymous".equals(recipientId)) {
-                log.warn("Ignoring DELIVERY_OTP event [eventId={}] with unidentifiable recipient for parcel [{}]", eventId, trackingNumber);
                 return;
             }
             channel = NotificationChannel.SMS;
@@ -230,10 +231,7 @@ public class NotificationLifecycleEventConsumer {
         if (recipientId == null || recipientId.isBlank()) {
             recipientId = getString(payload, "recipientId");
         }
-        if (recipientId == null || recipientId.isBlank()) {
-            recipientId = "cust_anonymous";
-        }
-        return recipientId;
+        return (recipientId != null && !recipientId.isBlank()) ? recipientId : null;
     }
 
     private String getString(Map<String, Object> map, String key) {

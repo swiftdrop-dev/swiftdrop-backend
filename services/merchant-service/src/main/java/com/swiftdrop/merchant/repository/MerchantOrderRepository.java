@@ -9,6 +9,8 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,6 +32,11 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, UU
     Optional<MerchantOrder> findFirstByTrackingNumber(String trackingNumber);
 
     Page<MerchantOrder> findByMerchantIdOrderByCreatedAtDesc(UUID merchantId, Pageable pageable);
+
+    long countByMerchantId(UUID merchantId);
+
+    @Query("SELECT o.merchant.id, COUNT(o) FROM MerchantOrder o WHERE o.merchant.id IN :merchantIds GROUP BY o.merchant.id")
+    List<Object[]> countOrdersByMerchantIds(@Param("merchantIds") Collection<UUID> merchantIds);
 
     @Query("SELECT o FROM MerchantOrder o WHERE o.merchant.id = :merchantId " +
            "AND (:status IS NULL OR o.status = :status) " +
