@@ -9,7 +9,8 @@
 #
 # AWS access is OIDC only (role swiftdrop-ci-deploy). Repository variables, set from Terraform outputs:
 #   AWS_REGION, AWS_DEPLOY_ROLE_ARN, ECR_REGISTRY (<account>.dkr.ecr.<region>.amazonaws.com),
-#   EKS_CLUSTER, HELM_VALUES_PARAMETER, APP_URL, API_URL, INFRA_REPO (<org>/swiftdrop-infrastructure)
+#   EKS_CLUSTER, HELM_VALUES_PARAMETER, APP_URL, API_URL, INFRA_REPO (<org>/swiftdrop-infrastructure),
+#   CI_RUNNER_PROJECT (CodeBuild runner project in the VPC)
 # Optional production-environment secrets: SMOKE_EMAIL, SMOKE_PASSWORD (a demo customer account).
 name: deploy
 
@@ -29,6 +30,7 @@ env:
   # Trivy runs from its official image pinned by digest (not the GitHub Action).
   TRIVY_IMAGE: aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
   HELM_VERSION: v3.22.1
+  KUBECTL_VERSION: v1.37.3
 
 jobs:
   images:
@@ -101,10 +103,13 @@ jobs:
         if: steps.existing.outputs.exists == 'false'
         run: docker push "$IMAGE"
 
+  # Runs on the CodeBuild-hosted runner inside the VPC: the EKS API is not reachable from
+  # GitHub-hosted runners. The runner itself has no AWS rights; cluster access comes from the OIDC
+  # role below, which only this repository's production environment (or main) can assume.
   deploy:
     name: Deploy to production
     needs: images
-    runs-on: ubuntu-latest
+    runs-on: codebuild-${{ vars.CI_RUNNER_PROJECT }}-${{ github.run_id }}-${{ github.run_attempt }}
     timeout-minutes: 30
     environment:
       name: production
@@ -130,6 +135,9 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ env.HELM_VERSION }}
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        with:
+          version: ${{ env.KUBECTL_VERSION }}
 
       # Same inputs as scripts/render-values.sh, without Terraform state: Terraform publishes the
       # values to SSM, and the RDS CA bundle comes from AWS.
