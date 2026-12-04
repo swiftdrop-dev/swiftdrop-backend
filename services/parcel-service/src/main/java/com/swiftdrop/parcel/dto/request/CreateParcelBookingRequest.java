@@ -11,7 +11,7 @@ public record CreateParcelBookingRequest(
         String recipientName,
 
         @NotBlank(message = "Recipient phone is required")
-        @Pattern(regexp = "^0[0-9]{9}$", message = "Recipient phone must be a 10-digit Sri Lankan number starting with 0")
+        @Pattern(regexp = "^(?:0[1-9][0-9]{8}|\\+94[1-9][0-9]{8})$", message = "Recipient phone must be a valid Sri Lankan phone number")
         String recipientPhone,
 
         @NotBlank(message = "Recipient address is required")
