@@ -25,6 +25,10 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, UU
 
     Optional<MerchantOrder> findByMerchantIdAndParcelId(UUID merchantId, String parcelId);
 
+    Optional<MerchantOrder> findFirstByParcelId(String parcelId);
+
+    Optional<MerchantOrder> findFirstByTrackingNumber(String trackingNumber);
+
     Page<MerchantOrder> findByMerchantIdOrderByCreatedAtDesc(UUID merchantId, Pageable pageable);
 
     @Query("SELECT o FROM MerchantOrder o WHERE o.merchant.id = :merchantId " +
