@@ -131,6 +131,20 @@ public class NotificationLifecycleEventConsumer {
         String recipientPhone = getString(payload, "senderPhone");
         if (recipientPhone == null) recipientPhone = getString(payload, "recipientPhone");
 
+        NotificationChannel channel = NotificationChannel.EMAIL;
+        if (notificationType == NotificationType.DELIVERY_OTP) {
+            String otpCode = getString(payload, "otpCode");
+            if (otpCode == null || otpCode.isBlank()) {
+                log.warn("Ignoring DELIVERY_OTP event [eventId={}] with missing otpCode for parcel [{}]", eventId, trackingNumber);
+                return;
+            }
+            if ("cust_anonymous".equals(recipientId)) {
+                log.warn("Ignoring DELIVERY_OTP event [eventId={}] with unidentifiable recipient for parcel [{}]", eventId, trackingNumber);
+                return;
+            }
+            channel = NotificationChannel.SMS;
+        }
+
         NotificationTemplateContent content = templateService.generateContent(notificationType, trackingNumber, payload);
 
         Notification notification = new Notification(
@@ -140,7 +154,7 @@ public class NotificationLifecycleEventConsumer {
                 recipientId,
                 recipientEmail,
                 recipientPhone,
-                NotificationChannel.EMAIL,
+                channel,
                 notificationType,
                 content.subject(),
                 content.message(),
@@ -166,6 +180,9 @@ public class NotificationLifecycleEventConsumer {
         String status = getString(payload, "status");
         String type = eventType != null ? eventType.toUpperCase() : "";
 
+        if (type.contains("PARCEL_OTP_ISSUED") || type.contains("DELIVERY_OTP")) {
+            return NotificationType.DELIVERY_OTP;
+        }
         if (type.contains("CREATED") || type.contains("BOOKING")) {
             return NotificationType.BOOKING_CONFIRMED;
         }
