@@ -81,7 +81,9 @@ public class CourierLocationService {
         locationRepository.save(location);
 
         List<String> trackingNumbers = activeParcels.stream().map(ParcelTrackingState::getTrackingNumber).toList();
-        realtimePublisher.publishLocationAfterCommit(new CourierLocationMessage(trackingNumbers, toView(location)));
+        CourierLocationView view = toView(location);
+        realtimePublisher.publishLocationAfterCommit(new CourierLocationMessage(trackingNumbers, view));
+        realtimePublisher.publishDispatchLocationAfterCommit(courierId, view);
         return new CourierLocationUpdateResponse(true, trackingNumbers.size());
     }
 
