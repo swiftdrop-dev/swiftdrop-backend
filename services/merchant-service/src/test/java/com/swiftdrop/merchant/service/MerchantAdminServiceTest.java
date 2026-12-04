@@ -1,6 +1,7 @@
 package com.swiftdrop.merchant.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.swiftdrop.merchant.dto.response.ApiKeyCreatedResponse;
 import com.swiftdrop.merchant.dto.response.MerchantResponse;
 import com.swiftdrop.merchant.entity.Merchant;
 import com.swiftdrop.merchant.entity.enums.MerchantStatus;
@@ -120,5 +121,41 @@ class MerchantAdminServiceTest {
         assertThatThrownBy(() -> adminService.approveMerchant(merchantId, PricingTier.STANDARD, adminId))
                 .isInstanceOf(InvalidStateTransitionException.class)
                 .hasMessageContaining("Only SUBMITTED or UNDER_REVIEW");
+    }
+
+    @Test
+    @DisplayName("Should return one-time initialApiKey on approval and omit it from standard merchant mapper")
+    void testApproveMerchant_ReturnsInitialApiKeyOnceAndRecordsNotes() {
+        Merchant merchant = new Merchant();
+        merchant.setId(merchantId);
+        merchant.setUserId(UUID.randomUUID());
+        merchant.setBusinessName("Verified Corp");
+        merchant.setStatus(MerchantStatus.SUBMITTED);
+
+        ApiKeyCreatedResponse createdKey = new ApiKeyCreatedResponse(
+                UUID.randomUUID(),
+                "sk_live_initial_secret_token",
+                "sk_live_initial_",
+                "PRODUCTION",
+                "Default Production Key",
+                "parcels:create,parcels:read,tracking:read",
+                null
+        );
+
+        when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(merchant));
+        when(merchantRepository.save(any(Merchant.class))).thenAnswer(i -> i.getArgument(0));
+        when(credentialService.generateApiKey(eq(merchantId), any())).thenReturn(createdKey);
+
+        MerchantResponse approvalResponse = adminService.approveMerchant(
+                merchantId, PricingTier.SILVER, "Verified BR with ROC", adminId);
+
+        assertThat(approvalResponse.getInitialApiKey()).isNotNull();
+        assertThat(approvalResponse.getInitialApiKey().getRawApiKey()).isEqualTo("sk_live_initial_secret_token");
+        assertThat(merchant.getAuditLogs()).anySatisfy(log ->
+                assertThat(log.getDetails()).contains("Verified BR with ROC"));
+
+        // Standard GET detail mapping must never expose initialApiKey
+        MerchantResponse subsequentDetail = merchantMapper.toMerchantResponse(merchant);
+        assertThat(subsequentDetail.getInitialApiKey()).isNull();
     }
 }

@@ -3,6 +3,7 @@ package com.swiftdrop.merchant.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.merchant.dto.request.GenerateApiKeyRequest;
+import com.swiftdrop.merchant.dto.response.ApiKeyCreatedResponse;
 import com.swiftdrop.merchant.dto.response.MerchantAuditLogResponse;
 import com.swiftdrop.merchant.dto.response.MerchantDocumentResponse;
 import com.swiftdrop.merchant.dto.response.MerchantResponse;
@@ -78,6 +79,11 @@ public class MerchantAdminService {
 
     @Transactional
     public MerchantResponse approveMerchant(UUID merchantId, PricingTier pricingTier, UUID adminId) {
+        return approveMerchant(merchantId, pricingTier, null, adminId);
+    }
+
+    @Transactional
+    public MerchantResponse approveMerchant(UUID merchantId, PricingTier pricingTier, String notes, UUID adminId) {
         Merchant merchant = getMerchant(merchantId);
 
         if (merchant.getStatus() != MerchantStatus.SUBMITTED && merchant.getStatus() != MerchantStatus.UNDER_REVIEW) {
@@ -91,24 +97,30 @@ public class MerchantAdminService {
         merchant.setRejectionReason(null);
 
         // Record Audit Log
+        Map<String, Object> auditDetails = new java.util.LinkedHashMap<>();
+        auditDetails.put("pricingTier", merchant.getPricingTier());
+        auditDetails.put("approvedAt", merchant.getApprovedAt().toString());
+        if (notes != null && !notes.isBlank()) {
+            auditDetails.put("notes", notes.trim());
+        }
         MerchantAuditLog auditLog = new MerchantAuditLog(
                 merchant,
                 "MERCHANT_APPROVED",
                 adminId,
                 "ROLE_ADMIN",
-                toJson(Map.of("pricingTier", merchant.getPricingTier(), "approvedAt", merchant.getApprovedAt().toString())),
+                toJson(auditDetails),
                 null
         );
         merchant.addAuditLog(auditLog);
 
         Merchant saved = merchantRepository.save(merchant);
 
-        // Generate default API key for approved merchant
+        // Generate default API key for approved merchant and return it once in the approval response
         GenerateApiKeyRequest keyRequest = new GenerateApiKeyRequest();
         keyRequest.setLabel("Default Production Key");
         keyRequest.setEnvironment("PRODUCTION");
         keyRequest.setScopes("parcels:create,parcels:read,tracking:read");
-        credentialService.generateApiKey(saved.getId(), keyRequest);
+        ApiKeyCreatedResponse initialApiKey = credentialService.generateApiKey(saved.getId(), keyRequest);
 
         // Publish Outbox Event
         outboxEventService.publishEvent(
@@ -124,7 +136,9 @@ public class MerchantAdminService {
         );
 
         log.info("Admin {} approved merchant {}", adminId, merchantId);
-        return merchantMapper.toMerchantResponse(saved);
+        MerchantResponse response = merchantMapper.toMerchantResponse(saved);
+        response.setInitialApiKey(initialApiKey);
+        return response;
     }
 
     @Transactional

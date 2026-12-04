@@ -2,6 +2,7 @@ package com.swiftdrop.merchant.controller;
 
 import com.swiftdrop.merchant.dto.ApiResponse;
 import com.swiftdrop.merchant.dto.request.GenerateApiKeyRequest;
+import com.swiftdrop.merchant.dto.request.RotateApiKeyRequest;
 import com.swiftdrop.merchant.dto.response.ApiKeyCreatedResponse;
 import com.swiftdrop.merchant.dto.response.MerchantApiCredentialResponse;
 import com.swiftdrop.merchant.security.SecurityUtils;
@@ -47,6 +48,23 @@ public class MerchantCredentialController {
         SecurityUtils.requireMerchantAccess(merchantId);
         List<MerchantApiCredentialResponse> credentials = credentialService.listCredentials(merchantId);
         return ResponseEntity.ok(ApiResponse.success(credentials));
+    }
+
+    @PostMapping("/{credentialId}/rotate")
+    public ResponseEntity<ApiResponse<ApiKeyCreatedResponse>> rotateKey(
+            @PathVariable("merchantId") UUID merchantId,
+            @PathVariable("credentialId") UUID credentialId,
+            @RequestBody(required = false) RotateApiKeyRequest request) {
+        SecurityUtils.requireMerchantAccess(merchantId);
+        UUID rotatedBy = SecurityUtils.requireCurrentUserId();
+        ApiKeyCreatedResponse response = credentialService.rotateCredential(
+                merchantId,
+                credentialId,
+                rotatedBy,
+                request != null ? request.getExpiresAt() : null
+        );
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("API key rotated successfully. Copy the new key now as it cannot be retrieved again.", response));
     }
 
     @DeleteMapping("/{credentialId}")

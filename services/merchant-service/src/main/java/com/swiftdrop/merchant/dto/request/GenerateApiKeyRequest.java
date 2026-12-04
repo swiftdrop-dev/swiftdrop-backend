@@ -3,6 +3,8 @@ package com.swiftdrop.merchant.dto.request;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+import java.time.Instant;
+
 public class GenerateApiKeyRequest {
 
     @NotBlank(message = "Label is required (e.g. Production Key, Staging Server)")
@@ -14,6 +16,8 @@ public class GenerateApiKeyRequest {
     private String scopes = "parcels:create,parcels:read,tracking:read";
 
     private Integer expiresInDays;
+
+    private Instant expiresAt;
 
     public GenerateApiKeyRequest() {
     }
@@ -48,5 +52,13 @@ public class GenerateApiKeyRequest {
 
     public void setExpiresInDays(Integer expiresInDays) {
         this.expiresInDays = expiresInDays;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(Instant expiresAt) {
+        this.expiresAt = expiresAt;
     }
 }

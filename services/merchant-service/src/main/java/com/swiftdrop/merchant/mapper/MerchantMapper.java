@@ -186,6 +186,7 @@ public class MerchantMapper {
         response.setIsActive(credential.getIsActive());
         response.setExpiresAt(credential.getExpiresAt());
         response.setLastUsedAt(credential.getLastUsedAt());
+        response.setRevokedAt(credential.getRevokedAt());
         response.setCreatedAt(credential.getCreatedAt());
 
         return response;
