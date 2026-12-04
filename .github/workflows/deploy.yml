@@ -159,7 +159,7 @@ jobs:
           helm upgrade --install swiftdrop "$CHART" \
             --namespace "$NAMESPACE" \
             -f "$CHART/values-generated.yaml" \
-            --set global.imageTag="${GITHUB_SHA}" \
+            --set-string global.imageTag="${GITHUB_SHA}" \
             --atomic --wait --timeout 15m
           echo "Deployed \`${GITHUB_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
 
