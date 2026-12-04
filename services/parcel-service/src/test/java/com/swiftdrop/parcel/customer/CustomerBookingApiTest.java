@@ -21,7 +21,11 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = "swiftdrop.auth.jwt-secret=customer-booking-test-secret-32-bytes-minimum")
+@SpringBootTest(properties = {
+        "swiftdrop.auth.jwt-secret=customer-booking-test-secret-32-bytes-minimum",
+        "swiftdrop.auth.issuer=swiftdrop",
+        "swiftdrop.auth.audience=swiftdrop-api"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("demo")
 class CustomerBookingApiTest {
