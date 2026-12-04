@@ -19,7 +19,10 @@ try {
             [Environment]::SetEnvironmentVariable($key, $value, 'Process')
         }
     }
-    foreach ($key in @('PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD')) {
+    if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable('PGDATABASE', 'Process'))) {
+        [Environment]::SetEnvironmentVariable('PGDATABASE', 'neondb', 'Process')
+    }
+    foreach ($key in @('PGHOST', 'PGUSER', 'PGPASSWORD')) {
         if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key, 'Process'))) { throw "Missing setting: $key" }
     }
     Push-Location (Join-Path $repoRoot 'services/webhook-service')

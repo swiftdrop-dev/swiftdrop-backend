@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
@@ -28,8 +29,16 @@ public class GeminiService {
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
 
-    public GeminiService(ObjectMapper objectMapper) {
-        this.restTemplate = new RestTemplate();
+    public GeminiService(
+            ObjectMapper objectMapper,
+            @Value("${gemini.connect-timeout-ms:5000}") int connectTimeoutMs,
+            @Value("${gemini.read-timeout-ms:15000}") int readTimeoutMs) {
+        // Bounded timeouts so a slow or overloaded Gemini model falls back to the local
+        // response engine instead of hanging the chatbot request.
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(connectTimeoutMs);
+        requestFactory.setReadTimeout(readTimeoutMs);
+        this.restTemplate = new RestTemplate(requestFactory);
         this.objectMapper = objectMapper;
     }
 
