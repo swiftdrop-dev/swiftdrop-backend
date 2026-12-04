@@ -69,6 +69,10 @@ class Receiver(BaseHTTPRequestHandler):
                 verified = hmac.compare_digest(expected, sig_header)
 
             if not verified:
+                print(
+                    f'[401 Invalid signature] Webhook reached receiver, but --secret did not match X-SwiftDrop-Signature ({sig_header[:36]}...)',
+                    flush=True,
+                )
                 return self.reply(401, 'Invalid signature')
 
             event = json.loads(body)
@@ -78,9 +82,10 @@ class Receiver(BaseHTTPRequestHandler):
             return self.reply(400, 'Invalid request')
 
         event_type = event.get('eventType') or event.get('event') or 'unknown'
-        tracking = event.get('trackingNumber') or '-'
+        tracking = event.get('trackingNumber') or (event.get('data') or {}).get('trackingNumber') or '-'
         event_id = self.headers.get('X-SwiftDrop-Event-Id') or event.get('eventId') or '-'
-        print(f'Verified webhook received: event={event_type} tracking={tracking} eventId={event_id}', flush=True)
+        print(f'\n[200 OK] Verified webhook received: event={event_type} tracking={tracking} eventId={event_id}', flush=True)
+        print(json.dumps(event, indent=2), flush=True)
         self.reply(200, 'Signature verified; webhook accepted')
 
     def log_message(self, format, *args):
@@ -102,6 +107,10 @@ if __name__ == '__main__':
     Receiver.legacy_secret = legacy.encode('utf-8') if legacy else b''
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Receiver)
     print(f'Mock receiver listening: http://127.0.0.1:{args.port}/webhooks/swiftdrop', flush=True)
+    if args.secret:
+        print(f'Using endpoint secret: {args.secret[:12]}...', flush=True)
+    else:
+        print('WARNING: --secret whsec_... was not provided! Pass --secret <whsec_...> from the Webhooks UI.', flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
