@@ -13,6 +13,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -114,6 +115,16 @@ public class GlobalExceptionHandler {
             return errorResponse.getBody().getDetail();
         }
         return "Bad request";
+    }
+
+    /**
+     * A live-update client went away (tab closed, page changed). Normal for SSE streams: there is no
+     * one to answer and the response is text/event-stream, so return nothing (Spring's recommendation)
+     * instead of logging an error and attempting a JSON body.
+     */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void handleClientDisconnected(AsyncRequestNotUsableException ex) {
+        log.debug("Client disconnected: {}", ex.getMessage());
     }
 
     @ExceptionHandler(Exception.class)
