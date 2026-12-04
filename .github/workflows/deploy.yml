@@ -1,0 +1,186 @@
+# Push to main (or a manual run on main): build, scan, push, deploy.
+#
+#   images   per service: build linux/amd64 with buildx, Trivy scan (fails on fixable CRITICAL),
+#            push to ECR tagged with the commit SHA. Tags are immutable, so an image that already
+#            exists for this SHA is not rebuilt (re-runs are safe).
+#   deploy   `production` environment (required reviewer): helm upgrade --install --atomic to that
+#            SHA, then the infrastructure repo's smoke test. A failed smoke test rolls the release
+#            back to the previous revision.
+#
+# AWS access is OIDC only (role swiftdrop-ci-deploy). Repository variables, set from Terraform outputs:
+#   AWS_REGION, AWS_DEPLOY_ROLE_ARN, ECR_REGISTRY (<account>.dkr.ecr.<region>.amazonaws.com),
+#   EKS_CLUSTER, HELM_VALUES_PARAMETER, APP_URL, API_URL, INFRA_REPO (<org>/swiftdrop-infrastructure),
+#   CI_RUNNER_PROJECT (CodeBuild runner project in the VPC)
+# Optional production-environment secrets: SMOKE_EMAIL, SMOKE_PASSWORD (a demo customer account).
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-deploy-production
+  cancel-in-progress: false
+
+env:
+  # Trivy runs from its official image pinned by digest (not the GitHub Action).
+  TRIVY_IMAGE: aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+  HELM_VERSION: v3.22.1
+  KUBECTL_VERSION: v1.37.3
+
+jobs:
+  images:
+    name: Image ${{ matrix.service.name }}
+    if: github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - { name: api-gateway, path: api-gateway }
+          - { name: auth-service, path: services/auth-service }
+          - { name: parcel-service, path: services/parcel-service }
+          - { name: pricing-service, path: services/pricing-service }
+          - { name: merchant-service, path: services/merchant-service }
+          - { name: dispatch-service, path: services/dispatch-service }
+          - { name: courier-service, path: services/courier-service }
+          - { name: tracking-service, path: services/tracking-service }
+          - { name: notification-service, path: services/notification-service }
+          - { name: reporting-service, path: services/reporting-service }
+    env:
+      REPOSITORY: swiftdrop/${{ matrix.service.name }}
+      IMAGE: ${{ vars.ECR_REGISTRY }}/swiftdrop/${{ matrix.service.name }}:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+
+      - name: Image already pushed?
+        id: existing
+        run: |
+          if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "$IMAGE already in ECR: skipping build" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.existing.outputs.exists == 'false'
+      - name: Build
+        if: steps.existing.outputs.exists == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.service.path }}
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=${{ matrix.service.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service.name }}
+
+      - name: Trivy scan (fail on fixable CRITICAL)
+        if: steps.existing.outputs.exists == 'false'
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock:ro \
+            -v "$HOME/.cache/trivy:/root/.cache/trivy" \
+            "$TRIVY_IMAGE" image --no-progress --scanners vuln \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+
+      - name: Push
+        if: steps.existing.outputs.exists == 'false'
+        run: docker push "$IMAGE"
+
+  # Runs on the CodeBuild-hosted runner inside the VPC: the EKS API is not reachable from
+  # GitHub-hosted runners. The runner itself has no AWS rights; cluster access comes from the OIDC
+  # role below, which only this repository's production environment (or main) can assume.
+  deploy:
+    name: Deploy to production
+    needs: images
+    runs-on: codebuild-${{ vars.CI_RUNNER_PROJECT }}-${{ github.run_id }}-${{ github.run_attempt }}
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NAMESPACE: swiftdrop
+      CHART: infra/helm/swiftdrop
+    steps:
+      # Chart and smoke test come from the infrastructure repository's main branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ vars.INFRA_REPO }}
+          ref: main
+          path: infra
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        with:
+          version: ${{ env.KUBECTL_VERSION }}
+
+      # Same inputs as scripts/render-values.sh, without Terraform state: Terraform publishes the
+      # values to SSM, and the RDS CA bundle comes from AWS.
+      - name: Render values
+        env:
+          PARAMETER: ${{ vars.HELM_VALUES_PARAMETER }}
+        run: |
+          aws ssm get-parameter --name "$PARAMETER" --with-decryption --query Parameter.Value --output text \
+            > "$CHART/values-generated.yaml"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$CHART/files/rds-ca-bundle.pem" \
+            https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+          grep -q 'BEGIN CERTIFICATE' "$CHART/files/rds-ca-bundle.pem"
+
+      - name: Kubeconfig
+        run: aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER }}" --region "${{ vars.AWS_REGION }}"
+
+      - name: helm upgrade (atomic)
+        run: |
+          helm upgrade --install swiftdrop "$CHART" \
+            --namespace "$NAMESPACE" \
+            -f "$CHART/values-generated.yaml" \
+            --set global.imageTag="${GITHUB_SHA}" \
+            --atomic --wait --timeout 15m
+          echo "Deployed \`${GITHUB_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke test
+        id: smoke
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          API_URL: ${{ vars.API_URL }}
+          EKS_CLUSTER: ${{ vars.EKS_CLUSTER }}
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: infra/scripts/smoke-test.sh
+
+      - name: Roll back after a failed smoke test
+        if: failure() && steps.smoke.outcome == 'failure'
+        run: |
+          helm rollback swiftdrop 0 --namespace "$NAMESPACE" --wait --timeout 10m
+          echo "Smoke test failed: rolled back to the previous revision" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cluster state
+        if: always()
+        run: |
+          kubectl -n "$NAMESPACE" get deploy,pods -o wide || true
+          kubectl -n "$NAMESPACE" get events --sort-by=.lastTimestamp | tail -40 || true

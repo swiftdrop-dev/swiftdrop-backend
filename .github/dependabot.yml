@@ -1,0 +1,42 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # No parent POM: each deployable module is listed.
+  - package-ecosystem: maven
+    directories:
+      - /api-gateway
+      - /services/auth-service
+      - /services/parcel-service
+      - /services/pricing-service
+      - /services/merchant-service
+      - /services/dispatch-service
+      - /services/courier-service
+      - /services/tracking-service
+      - /services/notification-service
+      - /services/reporting-service
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      spring-boot:
+        patterns: ["org.springframework*"]
+      other:
+        patterns: ["*"]
+        exclude-patterns: ["org.springframework*"]
+
+  - package-ecosystem: docker
+    directories:
+      - /api-gateway
+      - /services/*
+    schedule:
+      interval: weekly
+    groups:
+      base-images:
+        patterns: ["*"]
