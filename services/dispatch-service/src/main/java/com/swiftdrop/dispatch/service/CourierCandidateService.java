@@ -28,10 +28,9 @@ import java.util.stream.Collectors;
  * Ranks couriers a dispatcher can offer a job to.
  *
  * <p>The courier directory is the source of truth for who exists and who is on duty. The local
- * {@code courier_status_cache} only adds a location when one was reported in the last 15 minutes;
- * no component currently reports courier locations, so most candidates carry no distance.
- * Candidates with a known distance are ranked first by distance and load; the rest follow by
- * load and rating.
+ * {@code courier_status_cache} adds a location when one was reported in the last 15 minutes
+ * (couriers' shared locations now arrive from tracking-service). Candidates with a known distance
+ * are ranked first by distance and load; the rest follow by load and rating.
  */
 @Service
 public class CourierCandidateService {

@@ -12,6 +12,9 @@ public class AuthResponse {
     private String email;
     private String role;   // lowercase to match the frontend UserRole type
 
+    /** True after signing up as courier/dispatcher: no token until an admin activates the account. */
+    private boolean pendingApproval;
+
     public AuthResponse() {}
 
     public AuthResponse(String token, String id, String name, String email, String role) {
@@ -36,5 +39,9 @@ public class AuthResponse {
 
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }
+
+    public boolean isPendingApproval() { return pendingApproval; }
+
+    public void setPendingApproval(boolean pendingApproval) { this.pendingApproval = pendingApproval; }
 }
 

@@ -36,24 +36,38 @@ class AuthServiceApplicationTests {
     }
 
     @Test
-    void publicRegistrationAlwaysCreatesCustomerAndIgnoresSubmittedPrivilegedRoles() throws Exception {
-        String[] privilegedRoles = {"courier", "dispatcher", "merchant"};
-        for (int i = 0; i < privilegedRoles.length; i++) {
+    void publicRegistrationKeepsChosenRoleButOperationalRolesStartInactive() throws Exception {
+        String[] roles = {"customer", "merchant", "courier", "dispatcher"};
+        for (int i = 0; i < roles.length; i++) {
             String email = "public-register-" + i + "@example.test";
             mockMvc.perform(post("/api/v1/auth/register")
                             .contentType("application/json")
                             .content("""
                                     {"name":"Test User","email":"%s","password":"test-password-123",
                                      "role":"%s"}
-                                    """.formatted(email, privilegedRoles[i])))
+                                    """.formatted(email, roles[i])))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.role").value("customer"))
+                    .andExpect(jsonPath("$.role").value(roles[i]))
                     .andExpect(jsonPath("$.id").isNotEmpty())
                     .andExpect(jsonPath("$.password").doesNotExist());
 
             var user = userRepository.findByEmail(email).orElseThrow();
-            org.junit.jupiter.api.Assertions.assertEquals(Role.customer, user.getRole());
+            Role role = Role.fromString(roles[i]);
+            org.junit.jupiter.api.Assertions.assertEquals(role, user.getRole());
+            org.junit.jupiter.api.Assertions.assertEquals(!role.requiresApproval(), user.isActive());
         }
+    }
+
+    @Test
+    void publicRegistrationCannotCreateAdmin() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Test User","email":"admin-attempt@example.test",
+                                 "password":"test-password-123","role":"ADMIN"}
+                                """))
+                .andExpect(status().isBadRequest());
+        org.junit.jupiter.api.Assertions.assertTrue(userRepository.findByEmail("admin-attempt@example.test").isEmpty());
     }
 
     @Test

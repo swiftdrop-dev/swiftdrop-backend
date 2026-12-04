@@ -84,6 +84,7 @@ class CourierLocationServiceTest {
         verify(realtimePublisher).publishLocationAfterCommit(message.capture());
         assertThat(message.getValue().trackingNumbers()).containsExactly("TRK-1", "TRK-2");
         assertThat(message.getValue().location().recordedAt()).isEqualTo(NOW.minusSeconds(1));
+        verify(realtimePublisher).publishDispatchLocationAfterCommit(eq(COURIER), eq(message.getValue().location()));
     }
 
     @Test
@@ -96,6 +97,7 @@ class CourierLocationServiceTest {
         assertThat(response).isEqualTo(new CourierLocationUpdateResponse(false, 0));
         verify(locationRepository, never()).save(any());
         verify(realtimePublisher, never()).publishLocationAfterCommit(any());
+        verify(realtimePublisher, never()).publishDispatchLocationAfterCommit(any(), any());
     }
 
     @Test

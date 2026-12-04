@@ -20,6 +20,9 @@ public class RegisterRequest {
 
     private String phone;
 
+    /** customer (default), merchant, courier or dispatcher. admin can never be chosen at signup. */
+    private String role;
+
     public RegisterRequest() {}
 
     public String getName() { return name; }
@@ -33,6 +36,10 @@ public class RegisterRequest {
 
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+
+    public String getRole() { return role; }
+
+    public void setRole(String role) { this.role = role; }
 
 }
 

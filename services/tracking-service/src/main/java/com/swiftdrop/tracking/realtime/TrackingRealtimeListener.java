@@ -1,5 +1,6 @@
 package com.swiftdrop.tracking.realtime;
 
+import com.swiftdrop.tracking.service.PublicLocationRedactor;
 import org.springframework.amqp.rabbit.annotation.RabbitHandler;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
@@ -19,9 +20,16 @@ public class TrackingRealtimeListener {
         this.hub = hub;
     }
 
+    /** Owners see the full location; public streams only see the area (see PublicLocationRedactor). */
     @RabbitHandler
     public void onStatus(TrackingStatusMessage message) {
-        hub.publish(message.trackingNumber(), audience -> true, STATUS_EVENT, message);
+        hub.publish(message.trackingNumber(), audience -> audience == SseHub.Audience.OWNER, STATUS_EVENT, message);
+        TrackingStatusMessage publicMessage = new TrackingStatusMessage(
+                message.trackingNumber(),
+                message.status(),
+                message.statusUpdatedAt(),
+                PublicLocationRedactor.redact(message.item()));
+        hub.publish(message.trackingNumber(), audience -> audience != SseHub.Audience.OWNER, STATUS_EVENT, publicMessage);
     }
 
     /** A courier's position is shown only to the parcel's owner, never on public streams. */
