@@ -24,7 +24,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "swiftdrop.auth.jwt-secret=customer-booking-test-secret-32-bytes-minimum",
         "swiftdrop.auth.issuer=swiftdrop",
-        "swiftdrop.auth.audience=swiftdrop-api"
+        "swiftdrop.auth.audience=swiftdrop-api",
+        "swiftdrop.frontend-origin=http://localhost:5173"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("demo")
