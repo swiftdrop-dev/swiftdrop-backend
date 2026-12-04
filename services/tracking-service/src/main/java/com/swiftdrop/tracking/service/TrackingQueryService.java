@@ -48,7 +48,7 @@ public class TrackingQueryService {
         TrackingEvent first = events.get(0);
         EffectiveState effective = computeEffectiveState(events);
 
-        List<TrackingTimelineItemDto> timeline = buildTimeline(events);
+        List<TrackingTimelineItemDto> timeline = PublicLocationRedactor.redact(buildTimeline(events));
 
         return new PublicTrackingResponse(
                 first.getTrackingNumber(),

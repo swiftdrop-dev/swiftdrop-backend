@@ -5,9 +5,9 @@ import java.util.List;
 
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
-import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Declarable;
 import org.springframework.amqp.core.Declarables;
+import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
@@ -105,6 +105,22 @@ public class RabbitMqConfig {
         }
         bindings.add(BindingBuilder.bind(parcelStatusDlq()).to(deadLetterExchange).with(PARCEL_STATUS_DLQ));
         return new Declarables(bindings);
+    }
+
+ 
+    public static final String COURIER_LOCATION_QUEUE = "dispatch.courier-location.queue";
+    public static final String ROUTING_KEY_COURIER_LOCATION = "tracking.courier.location";
+
+    @Bean
+    public Queue courierLocationQueue() {
+        return QueueBuilder.durable(COURIER_LOCATION_QUEUE)
+                .withArgument("x-message-ttl", 60_000)
+                .build();
+    }
+
+    @Bean
+    public Binding courierLocationBinding(Queue courierLocationQueue, TopicExchange swiftDropExchange) {
+        return BindingBuilder.bind(courierLocationQueue).to(swiftDropExchange).with(ROUTING_KEY_COURIER_LOCATION);
     }
 
     @Bean

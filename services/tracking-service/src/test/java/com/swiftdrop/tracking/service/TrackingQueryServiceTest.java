@@ -62,6 +62,21 @@ class TrackingQueryServiceTest {
     }
 
     @Test
+    void getPublicTracking_HidesStreetAddressButCustomerViewKeepsIt() {
+        String trackingNumber = "SD-2026-10000";
+        Instant t1 = Instant.parse("2026-11-22T10:00:00Z");
+        TrackingEvent e1 = new TrackingEvent("evt-1", trackingNumber, "prc-1", "PARCEL_DELIVERED", "delivered",
+                "Delivered", "Handed over", "No 18, Temple Road, Colombo 03", "cou-1", "cust-1", t1);
+        when(repository.findByTrackingNumberOrderByTimestampAscCreatedAtAsc(trackingNumber))
+                .thenReturn(List.of(e1));
+
+        assertThat(service.getPublicTracking(trackingNumber).timeline().get(0).location())
+                .isEqualTo("Colombo 03");
+        assertThat(service.getCustomerTracking(trackingNumber, "cust-1", "ROLE_CUSTOMER").timeline().get(0).location())
+                .isEqualTo("No 18, Temple Road, Colombo 03");
+    }
+
+    @Test
     void getPublicTracking_ThrowsNotFound_WhenNoEventsExist() {
         when(repository.findByTrackingNumberOrderByTimestampAscCreatedAtAsc("UNKNOWN"))
                 .thenReturn(List.of());
