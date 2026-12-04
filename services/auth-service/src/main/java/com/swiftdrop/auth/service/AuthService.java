@@ -44,19 +44,28 @@ public class AuthService {
             throw new IllegalArgumentException("Email already registered.");
         }
 
-        // Public self-registration always creates a customer. Privileged roles are
-        // assigned only through a separate, authorized provisioning process.
+        // 2. Resolve the requested role. admin is never self-assignable; courier and
+        //    dispatcher accounts start inactive until an admin activates them.
+        Role role = resolveSignupRole(request.getRole());
+        boolean pendingApproval = role.requiresApproval();
+
         String hashedPassword = passwordEncoder.encode(request.getPassword());
         User user = new User(
                 request.getName(),
                 request.getEmail(),
                 hashedPassword,
                 request.getPhone(),
-                Role.customer
+                role,
+                !pendingApproval
         );
         userRepository.save(user);
 
-        // 4. Generate JWT and return response
+        // 3. A pending account gets no token: it cannot act until approved.
+        if (pendingApproval) {
+            AuthResponse response = buildAuthResponse(null, user);
+            response.setPendingApproval(true);
+            return response;
+        }
         String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
         return buildAuthResponse(token, user);
     }
@@ -74,9 +83,12 @@ public class AuthService {
             throw new IllegalArgumentException("Invalid email or password.");
         }
 
-        // 3. Check active account status
+        // 3. Check active account status (checked only after the password, so it reveals nothing to a guesser)
         if (!user.isActive()) {
-            throw new com.swiftdrop.auth.exception.AccountDeactivatedException("Account is deactivated. Please contact support.");
+            String message = user.getRole().requiresApproval()
+                    ? "Your account is not active yet. Courier and dispatcher accounts must be approved by an admin before you can log in."
+                    : "Account is deactivated. Please contact support.";
+            throw new com.swiftdrop.auth.exception.AccountDeactivatedException(message);
         }
 
         // 4. Generate JWT and return response
@@ -266,6 +278,22 @@ public class AuthService {
     }
 
     // ── Helpers ──────────────────────────────────────────────
+
+    private static Role resolveSignupRole(String requested) {
+        if (requested == null || requested.isBlank()) {
+            return Role.customer;
+        }
+        Role role;
+        try {
+            role = Role.fromString(requested);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid role. Choose customer, merchant, courier or dispatcher.");
+        }
+        if (!role.isSelfRegistrable()) {
+            throw new IllegalArgumentException("This role cannot be chosen at signup.");
+        }
+        return role;
+    }
 
     private AuthResponse buildAuthResponse(String token, User user) {
         // Role is lowercased to match the frontend UserRole union type
