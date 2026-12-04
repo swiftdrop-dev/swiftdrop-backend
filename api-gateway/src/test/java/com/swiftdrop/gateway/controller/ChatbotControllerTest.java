@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.swiftdrop.gateway.service.GeminiService;
+import com.swiftdrop.gateway.service.TrackingLookupService;
 import java.util.Optional;
 
 import java.nio.charset.StandardCharsets;
@@ -39,6 +40,7 @@ class ChatbotControllerTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private ChatbotService chatbotService;
     @MockitoBean private GeminiService geminiService;
+    @MockitoBean private TrackingLookupService trackingLookupService;
 
     @BeforeEach
     void setUp() {
@@ -46,6 +48,8 @@ class ChatbotControllerTest {
         chatbotService.resetUsage("jwt-subject:" + SUBJECT);
         org.mockito.Mockito.when(geminiService.generateResponse(org.mockito.ArgumentMatchers.anyString()))
                 .thenReturn(Optional.empty());
+        org.mockito.Mockito.when(trackingLookupService.lookup(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(new TrackingLookupService.Result(TrackingLookupService.Outcome.NOT_FOUND, null));
     }
 
     @Test
@@ -72,8 +76,12 @@ class ChatbotControllerTest {
                         .header("X-User-Roles", "ROLE_ADMIN")
                         .content(request))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reply", containsString("not available through chat")))
-                .andExpect(jsonPath("$.reply", org.hamcrest.Matchers.not(containsString("Tracking Update"))));
+                .andExpect(jsonPath("$.reply", containsString("couldn't find a parcel")))
+                .andExpect(jsonPath("$.reply", org.hamcrest.Matchers.not(containsString("victim-uuid"))));
+        // Only the tracking number from the message is looked up; caller-supplied identity is ignored.
+        org.mockito.Mockito.verify(trackingLookupService).lookup("SWF-2024-001234");
+        org.mockito.Mockito.verify(geminiService, org.mockito.Mockito.never())
+                .generateResponse(org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test
