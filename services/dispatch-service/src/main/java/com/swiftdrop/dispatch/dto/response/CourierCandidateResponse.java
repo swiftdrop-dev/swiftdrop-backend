@@ -9,7 +9,8 @@ public class CourierCandidateResponse {
     private String courierId;
     private String courierName;
     private String courierPhone;
-    private VehicleType vehicleType;
+    /** Directory vehicle type, for example MOTORCYCLE or THREE_WHEEL. */
+    private String vehicleType;
     private BigDecimal distanceKm;
     private Integer activeDeliveriesCount;
     private Integer maxCapacity;
@@ -19,6 +20,12 @@ public class CourierCandidateResponse {
     }
 
     public CourierCandidateResponse(String courierId, String courierName, String courierPhone, VehicleType vehicleType,
+                                    BigDecimal distanceKm, Integer activeDeliveriesCount, Integer maxCapacity, Double matchScore) {
+        this(courierId, courierName, courierPhone, vehicleType == null ? null : vehicleType.name(),
+                distanceKm, activeDeliveriesCount, maxCapacity, matchScore);
+    }
+
+    public CourierCandidateResponse(String courierId, String courierName, String courierPhone, String vehicleType,
                                     BigDecimal distanceKm, Integer activeDeliveriesCount, Integer maxCapacity, Double matchScore) {
         this.courierId = courierId;
         this.courierName = courierName;
@@ -54,11 +61,11 @@ public class CourierCandidateResponse {
         this.courierPhone = courierPhone;
     }
 
-    public VehicleType getVehicleType() {
+    public String getVehicleType() {
         return vehicleType;
     }
 
-    public void setVehicleType(VehicleType vehicleType) {
+    public void setVehicleType(String vehicleType) {
         this.vehicleType = vehicleType;
     }
 

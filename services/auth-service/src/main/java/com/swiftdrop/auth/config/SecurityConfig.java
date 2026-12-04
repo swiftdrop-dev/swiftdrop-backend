@@ -56,6 +56,7 @@ public class SecurityConfig {
                             "/api/v1/auth/register",
                             "/api/v1/auth/google",
                             "/actuator/health",
+                            "/actuator/health/**",
                             "/actuator/info"
                     ).permitAll()
                     .requestMatchers("/api/v1/auth/admin/**").hasRole("ADMIN")

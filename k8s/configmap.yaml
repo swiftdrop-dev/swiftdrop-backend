@@ -75,11 +75,13 @@ data:
   SERVICES_REPORTING_URL: "http://reporting-service:8090"
 
   # Service Application Settings
+  # Browser calls are same-origin behind ingress. These origins cover the Vite dev server.
   CORS_ALLOWED_ORIGINS: "http://localhost:5173,http://localhost,http://localhost:8099"
+  CORS_ALLOW_LOCALHOST: "true"
   GOOGLE_VERIFY_ONLINE: "true"
   NOTIFICATION_SIMULATION_MODE: "true"
   MERCHANT_WEBHOOK_ALLOW_LOCALHOST: "false"
   MERCHANT_WEBHOOK_ALLOW_INSECURE_HTTP: "false"
 
-  # Java / JVM Optimizations for Containerized Services
-  JAVA_TOOL_OPTIONS: "-XX:+UseSerialGC -Xms64m -Xmx160m -XX:MaxMetaspaceSize=128m"
+  # Container memory limits differ by service. Percentage keeps the heap inside the limit.
+  JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -XX:MaxRAMPercentage=55.0 -XX:InitialRAMPercentage=25.0 -XX:MaxMetaspaceSize=96m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp"

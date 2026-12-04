@@ -112,6 +112,40 @@ class DispatchEventConsumerTest {
     }
 
     @Test
+    void handleDispatchEvent_ignoresAcceptanceForALegacyUppercaseDeliveredParcel() {
+        Parcel parcel = new Parcel("prc_done", null, "SWF-DONE", "DELIVERED", null, "Recipient", "0711111111", "Address");
+        when(parcelRepository.findById("prc_done")).thenReturn(Optional.of(parcel));
+
+        consumer.handleDispatchEvent("{\"parcelId\":\"prc_done\",\"courierId\":\"cou_001\"}");
+
+        verifyNoInteractions(assignmentService);
+        assertEquals("DELIVERED", parcel.getStatus());
+    }
+
+    @Test
+    void handleDispatchEvent_deadLettersWhenTheParcelDoesNotExist() {
+        when(parcelRepository.findById("prc_gone")).thenReturn(Optional.empty());
+        when(assignmentService.assign(eq("prc_gone"), eq("cou_001"), any(), any()))
+                .thenThrow(new com.swiftdrop.parcel.exception.ParcelNotFoundException("prc_gone"));
+
+        assertThrows(AmqpRejectAndDontRequeueException.class,
+                () -> consumer.handleDispatchEvent("{\"parcelId\":\"prc_gone\",\"courierId\":\"cou_001\"}"));
+    }
+
+    @Test
+    void handleDispatchEvent_doesNotSwallowUnexpectedAssignmentFailures() {
+        Parcel parcel = new Parcel("prc_002", null, "SWF-2", "CREATED", null, "Recipient", "0711111111", "Address");
+        when(parcelRepository.findById("prc_002")).thenReturn(Optional.of(parcel));
+        when(assignmentService.assign(eq("prc_002"), eq("cou_001"), any(), any()))
+                .thenThrow(new IllegalStateException("database unavailable"));
+
+        assertThrows(IllegalStateException.class,
+                () -> consumer.handleDispatchEvent("{\"parcelId\":\"prc_002\",\"courierId\":\"cou_001\"}"));
+        assertEquals("CREATED", parcel.getStatus());
+        verifyNoInteractions(outboxEventService);
+    }
+
+    @Test
     void handleDispatchEvent_rejectsNullMessage() {
         assertThrows(AmqpRejectAndDontRequeueException.class, () -> consumer.handleDispatchEvent(null));
     }

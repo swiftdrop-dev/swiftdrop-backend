@@ -5,6 +5,7 @@ namespace: swiftdrop
 
 resources:
   - namespace.yaml
+  - serviceaccount.yaml
   - configmap.yaml
   - rabbitmq.yaml
   - services/auth-service.yaml

@@ -1,7 +1,7 @@
 package com.swiftdrop.merchant.service;
 
 import com.swiftdrop.merchant.client.ParcelServiceClient;
-import com.swiftdrop.merchant.client.PricingServiceClient;
+import com.swiftdrop.merchant.client.ServiceZones;
 import com.swiftdrop.merchant.dto.request.BulkMerchantOrderRequest;
 import com.swiftdrop.merchant.dto.request.MerchantOrderAddressRequest;
 import com.swiftdrop.merchant.dto.request.MerchantOrderCreateRequest;
@@ -42,19 +42,16 @@ public class MerchantOrderService {
     private final MerchantOrderRepository merchantOrderRepository;
     private final MerchantRepository merchantRepository;
     private final MerchantCredentialService merchantCredentialService;
-    private final PricingServiceClient pricingServiceClient;
     private final ParcelServiceClient parcelServiceClient;
 
     public MerchantOrderService(
             MerchantOrderRepository merchantOrderRepository,
             MerchantRepository merchantRepository,
             MerchantCredentialService merchantCredentialService,
-            PricingServiceClient pricingServiceClient,
             ParcelServiceClient parcelServiceClient) {
         this.merchantOrderRepository = merchantOrderRepository;
         this.merchantRepository = merchantRepository;
         this.merchantCredentialService = merchantCredentialService;
-        this.pricingServiceClient = pricingServiceClient;
         this.parcelServiceClient = parcelServiceClient;
     }
 
@@ -84,7 +81,7 @@ public class MerchantOrderService {
 
         if (currentUserId != null) {
             Merchant merchant = merchantRepository.findByUserId(currentUserId)
-                    .orElseThrow(() -> new UnauthenticatedException("No merchant profile associated with authenticated user"));
+                    .orElseThrow(() -> new UnauthorizedException("No merchant profile associated with authenticated user"));
             verifyMerchantApproved(merchant);
             return merchant;
         }
@@ -120,13 +117,6 @@ public class MerchantOrderService {
             }
         }
 
-        BigDecimal calculatedFee = pricingServiceClient.calculateEstimate(
-                request.getWeightKg(),
-                request.getEffectivePickupCity(),
-                request.getEffectiveDeliveryCity(),
-                request.getEffectiveSize()
-        );
-
         String senderId = merchant.getUserId() != null ? merchant.getUserId().toString() : merchant.getId().toString();
         ParcelServiceClient.BookParcelResult bookResult = parcelServiceClient.bookParcel(
                 senderId,
@@ -139,8 +129,11 @@ public class MerchantOrderService {
                 request.getEffectiveSize(),
                 request.getEffectiveFragile(),
                 request.getEffectivePaymentMethod(),
-                calculatedFee
+                ServiceZones.codeFor(request.getEffectivePickupDistrict(), request.getEffectivePickupCity()),
+                ServiceZones.codeFor(request.getEffectiveDeliveryDistrict(), request.getEffectiveDeliveryCity())
         );
+        // Parcel-service prices the booking with pricing-service; its fee is the authoritative one.
+        BigDecimal calculatedFee = bookResult.totalFee();
 
         MerchantOrder order = new MerchantOrder();
         order.setMerchant(merchant);

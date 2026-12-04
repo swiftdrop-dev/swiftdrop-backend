@@ -108,6 +108,7 @@ class ParcelPostgresIntegrationTest {
         properties.add("spring.datasource.password", () -> "");
         properties.add("spring.jpa.hibernate.ddl-auto", () -> "none");
         properties.add("spring.flyway.enabled", () -> "true");
+        properties.add("swiftdrop.migration.mode", () -> "local");
         properties.add("spring.flyway.schemas", () -> "public");
         properties.add("spring.flyway.baseline-on-migrate", () -> "true");
         properties.add("spring.flyway.baseline-version", () -> "0");

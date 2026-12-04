@@ -9,7 +9,10 @@ metadata:
 spec:
   replicas: 1
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: parcel-service
@@ -19,16 +22,36 @@ spec:
         app.kubernetes.io/name: parcel-service
         app.kubernetes.io/part-of: swiftdrop
     spec:
+      serviceAccountName: swiftdrop-workload
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: parcel-service
-          image: swiftdrop-backend-parcel-service:latest
+          image: swiftdrop/parcel-service:1.0.0
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           ports:
             - name: http
               containerPort: 8082
           env:
             - name: SERVER_PORT
               value: "8082"
+            - name: SWIFTDROP_DB_MIGRATE
+              value: "false"
             - name: JAVA_TOOL_OPTIONS
               valueFrom:
                 configMapKeyRef:
@@ -124,36 +147,53 @@ spec:
                 configMapKeyRef:
                   name: swiftdrop-config
                   key: PRICING_SERVICE_URL
+            - name: CLOUDINARY_CLOUD_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: CLOUDINARY_CLOUD_NAME
+            - name: CLOUDINARY_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: CLOUDINARY_API_KEY
+            - name: CLOUDINARY_API_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: CLOUDINARY_API_SECRET
           resources:
             requests:
-              cpu: 50m
-              memory: 160Mi
+              cpu: 75m
+              memory: 192Mi
             limits:
-              memory: 512Mi
+              cpu: 750m
+              memory: 448Mi
           startupProbe:
             httpGet:
-              path: /actuator/health
-              port: 8082
-            initialDelaySeconds: 15
-            periodSeconds: 10
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
             timeoutSeconds: 5
-            failureThreshold: 30
+            failureThreshold: 84
           readinessProbe:
             httpGet:
-              path: /actuator/health
-              port: 8082
-            initialDelaySeconds: 5
+              path: /actuator/health/readiness
+              port: http
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
           livenessProbe:
             httpGet:
-              path: /actuator/health
-              port: 8082
-            initialDelaySeconds: 10
-            periodSeconds: 15
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
             timeoutSeconds: 5
             failureThreshold: 5
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
 ---
 apiVersion: v1
 kind: Service

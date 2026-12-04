@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import com.swiftdrop.parcel.exception.ParcelNotFoundException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -107,12 +108,19 @@ public class DispatchEventConsumer {
 
         log.info("Processing dispatch assignment for parcelId={}, courierId={}", parcelId, courierId);
 
-        try {
-            parcelAssignmentService.assign(parcelId, courierId, "DISPATCH_SERVICE", "Courier accepted dispatch assignment");
-        } catch (Exception ex) {
-            log.warn("Error during parcel assignment for parcelId={}: {}", parcelId, ex.getMessage());
+        if (parcel != null && isTerminal(parcel.getStatus())) {
+            // Checked before assign(): its exception would mark this listener transaction rollback-only.
+            log.warn("Ignoring courier acceptance for {} parcel parcelId={}", parcel.getStatus(), parcelId);
             return;
         }
+
+        try {
+            parcelAssignmentService.assign(parcelId, courierId, "DISPATCH_SERVICE", "Courier accepted dispatch assignment");
+        } catch (ParcelNotFoundException missing) {
+            throw new AmqpRejectAndDontRequeueException("Parcel not found for dispatch assignment: " + parcelId, missing);
+        }
+        // Any other failure propagates: the transaction rolls back and the message goes to the DLQ
+        // instead of being acknowledged with the assignment silently lost.
 
         if (parcel != null) {
             String currentStatus = parcel.getStatus();
@@ -150,5 +158,13 @@ public class DispatchEventConsumer {
     private String getString(Map<String, Object> map, String key) {
         Object val = map.get(key);
         return val != null ? String.valueOf(val).trim() : null;
+    }
+
+    private static boolean isTerminal(String status) {
+        if (status == null) {
+            return false;
+        }
+        String normalized = status.toLowerCase(java.util.Locale.ROOT);
+        return "delivered".equals(normalized) || "cancelled".equals(normalized) || "returned".equals(normalized);
     }
 }

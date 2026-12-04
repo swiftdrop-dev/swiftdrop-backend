@@ -88,6 +88,7 @@ public class RabbitMqConfig {
         factory.setMessageConverter(jsonMessageConverter);
         factory.setDefaultRequeueRejected(false);
         factory.setAutoStartup(autoStartup);
+        factory.setAdviceChain(ListenerRetry.interceptor());
         return factory;
     }
 }

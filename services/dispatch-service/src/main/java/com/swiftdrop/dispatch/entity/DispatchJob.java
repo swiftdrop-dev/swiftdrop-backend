@@ -78,6 +78,7 @@ public class DispatchJob {
     @Column(name = "parcel_weight_kg", nullable = false, precision = 6, scale = 2)
     private BigDecimal parcelWeightKg;
 
+    /** Booking fee quoted by pricing when the parcel was created (dispatch_jobs.total_fee, V2). */
     @Column(name = "total_fee", precision = 12, scale = 2)
     private BigDecimal totalFee;
 
