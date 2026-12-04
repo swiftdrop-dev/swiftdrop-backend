@@ -11,7 +11,7 @@ import com.swiftdrop.dispatch.entity.enums.DispatchStatus;
 import com.swiftdrop.dispatch.security.SecurityUtils;
 import com.swiftdrop.dispatch.service.AutoDispatchEngine;
 import com.swiftdrop.dispatch.service.DispatchJobService;
-import com.swiftdrop.dispatch.service.ProximityMatchingService;
+import com.swiftdrop.dispatch.service.CourierCandidateService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -37,14 +37,14 @@ import java.util.stream.Collectors;
 public class DispatchJobController {
 
     private final DispatchJobService jobService;
-    private final ProximityMatchingService proximityMatchingService;
+    private final CourierCandidateService candidateService;
     private final AutoDispatchEngine autoDispatchEngine;
 
     public DispatchJobController(DispatchJobService jobService,
-                                 ProximityMatchingService proximityMatchingService,
+                                 CourierCandidateService candidateService,
                                  AutoDispatchEngine autoDispatchEngine) {
         this.jobService = jobService;
-        this.proximityMatchingService = proximityMatchingService;
+        this.candidateService = candidateService;
         this.autoDispatchEngine = autoDispatchEngine;
     }
 
@@ -101,14 +101,7 @@ public class DispatchJobController {
             @PathVariable("id") UUID id,
             @RequestParam(value = "maxRadiusKm", required = false) BigDecimal maxRadiusKm) {
         DispatchJob job = jobService.getJobEntity(id);
-        List<CourierCandidateResponse> candidates = proximityMatchingService.findBestCandidates(
-                job.getPickupLatitude(),
-                job.getPickupLongitude(),
-                job.getRequiredVehicleType(),
-                job.getParcelWeightKg(),
-                job.getAssignments().stream().map(a -> a.getCourierId()).collect(Collectors.toSet()),
-                maxRadiusKm
-        );
+        List<CourierCandidateResponse> candidates = candidateService.findCandidates(job, maxRadiusKm);
         return ResponseEntity.ok(ApiResponse.success(candidates));
     }
 

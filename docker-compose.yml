@@ -28,10 +28,10 @@ services:
       - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
       - "127.0.0.1:15672:15672"
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-guest}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -39,6 +39,7 @@ services:
       - swiftdrop-network
 
   auth-service:
+    image: swiftdrop/auth-service:1.0.0
     build:
       context: ./services/auth-service
       dockerfile: Dockerfile
@@ -64,7 +65,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_VERIFY_ONLINE: ${GOOGLE_VERIFY_ONLINE:-true}
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8081/actuator/health"]
+      test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8081/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -73,6 +74,7 @@ services:
       - swiftdrop-network
 
   parcel-service:
+    image: swiftdrop/parcel-service:1.0.0
     build:
       context: ./services/parcel-service
       dockerfile: Dockerfile
@@ -95,16 +97,19 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${PARCEL_DB_PASSWORD:-${PGPASSWORD:-}}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       PARCEL_OTP_HMAC_SECRET: ${PARCEL_OTP_HMAC_SECRET:?PARCEL_OTP_HMAC_SECRET must be set}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
       PRICING_SERVICE_URL: http://pricing-service:8083
     depends_on:
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8082/actuator/health"]
+      test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8082/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -113,6 +118,7 @@ services:
       - swiftdrop-network
 
   pricing-service:
+    image: swiftdrop/pricing-service:1.0.0
     build:
       context: ./services/pricing-service
       dockerfile: Dockerfile
@@ -137,7 +143,7 @@ services:
       SERVICES_PARCEL_URL: http://parcel-service:8082
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8083/actuator/health"]
+      test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8083/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -146,6 +152,7 @@ services:
       - swiftdrop-network
 
   merchant-service:
+    image: swiftdrop/merchant-service:1.0.0
     build:
       context: ./services/merchant-service
       dockerfile: Dockerfile
@@ -164,8 +171,8 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${MERCHANT_DB_PASSWORD:-${PGPASSWORD:-}}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       PARCEL_SERVICE_URL: http://parcel-service:8082
       PRICING_SERVICE_URL: http://pricing-service:8083
@@ -178,7 +185,7 @@ services:
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8084/actuator/health"]
+      test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8084/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -187,6 +194,7 @@ services:
       - swiftdrop-network
 
   dispatch-service:
+    image: swiftdrop/dispatch-service:1.0.0
     build:
       context: ./services/dispatch-service
       dockerfile: Dockerfile
@@ -205,8 +213,8 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${DISPATCH_DB_PASSWORD:-${PGPASSWORD:-}}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       DISPATCH_SERVICE_TOKEN: ${DISPATCH_SERVICE_TOKEN:?DISPATCH_SERVICE_TOKEN must be set}
       COURIER_SERVICE_URL: http://courier-service:8086
@@ -214,7 +222,7 @@ services:
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8085/actuator/health"]
+      test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8085/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -223,6 +231,7 @@ services:
       - swiftdrop-network
 
   courier-service:
+    image: swiftdrop/courier-service:1.0.0
     build:
       context: ./services/courier-service
       dockerfile: Dockerfile
@@ -245,11 +254,8 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${COURIER_DB_PASSWORD:-${PGPASSWORD:-}}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       DISPATCH_SERVICE_TOKEN: ${DISPATCH_SERVICE_TOKEN:?DISPATCH_SERVICE_TOKEN must be set}
-      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
-      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
-      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8086/actuator/health"]
+      test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8086/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -258,6 +264,7 @@ services:
       - swiftdrop-network
 
   tracking-service:
+    image: swiftdrop/tracking-service:1.0.0
     build:
       context: ./services/tracking-service
       dockerfile: Dockerfile
@@ -277,14 +284,14 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${TRACKING_DB_PASSWORD:-${PGPASSWORD:-}}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
     depends_on:
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8087/actuator/health"]
+      test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8087/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -293,6 +300,7 @@ services:
       - swiftdrop-network
 
   notification-service:
+    image: swiftdrop/notification-service:1.0.0
     build:
       context: ./services/notification-service
       dockerfile: Dockerfile
@@ -312,15 +320,15 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-${PGPASSWORD:-}}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       NOTIFICATION_SIMULATION_MODE: "true"
     depends_on:
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8088/actuator/health"]
+      test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8088/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -329,6 +337,7 @@ services:
       - swiftdrop-network
 
   reporting-service:
+    image: swiftdrop/reporting-service:1.0.0
     build:
       context: ./services/reporting-service
       dockerfile: Dockerfile
@@ -351,7 +360,7 @@ services:
       - courier-service
       - merchant-service
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8090/actuator/health"]
+      test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8090/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -360,6 +369,7 @@ services:
       - swiftdrop-network
 
   api-gateway:
+    image: swiftdrop/api-gateway:1.0.0
     build:
       context: ./api-gateway
       dockerfile: Dockerfile
@@ -399,7 +409,7 @@ services:
       - notification-service
       - reporting-service
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/actuator/health"]
+      test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8080/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -408,16 +418,20 @@ services:
       - swiftdrop-network
 
   frontend:
+    image: swiftdrop/frontend:1.0.0
     build:
       context: ../swiftdrop-frontend
       dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     container_name: swiftdrop-frontend
     ports:
-      - "${FRONTEND_PORT:-5173}:80"
+      - "${FRONTEND_PORT:-5173}:8080"
     depends_on:
       - api-gateway
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/ || exit 1"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 10s
       timeout: 5s
       retries: 3

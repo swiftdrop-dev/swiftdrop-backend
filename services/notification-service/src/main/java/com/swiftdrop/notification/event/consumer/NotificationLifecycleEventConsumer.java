@@ -8,6 +8,7 @@ import com.swiftdrop.notification.entity.enums.DeliveryStatus;
 import com.swiftdrop.notification.entity.enums.NotificationChannel;
 import com.swiftdrop.notification.entity.enums.NotificationType;
 import com.swiftdrop.notification.provider.NotificationDispatcher;
+import com.swiftdrop.notification.realtime.NotificationRealtimePublisher;
 import com.swiftdrop.notification.repository.NotificationRepository;
 import com.swiftdrop.notification.service.template.NotificationTemplateContent;
 import com.swiftdrop.notification.service.template.NotificationTemplateService;
@@ -32,15 +33,26 @@ public class NotificationLifecycleEventConsumer {
     private final NotificationTemplateService templateService;
     private final NotificationDispatcher dispatcher;
     private final ObjectMapper objectMapper;
+    private final NotificationRealtimePublisher realtimePublisher;
 
     public NotificationLifecycleEventConsumer(NotificationRepository repository,
                                               NotificationTemplateService templateService,
                                               NotificationDispatcher dispatcher,
                                               ObjectMapper objectMapper) {
+        this(repository, templateService, dispatcher, objectMapper, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public NotificationLifecycleEventConsumer(NotificationRepository repository,
+                                              NotificationTemplateService templateService,
+                                              NotificationDispatcher dispatcher,
+                                              ObjectMapper objectMapper,
+                                              NotificationRealtimePublisher realtimePublisher) {
         this.repository = repository;
         this.templateService = templateService;
         this.dispatcher = dispatcher;
         this.objectMapper = objectMapper;
+        this.realtimePublisher = realtimePublisher;
     }
 
     @RabbitListener(queues = RabbitMqConfig.NOTIFICATION_QUEUE)
@@ -139,6 +151,10 @@ public class NotificationLifecycleEventConsumer {
             Notification saved = repository.saveAndFlush(notification);
             dispatcher.dispatch(saved);
             repository.save(saved);
+            if (realtimePublisher != null) {
+                // Pushed to the recipient's open streams only after this transaction commits.
+                realtimePublisher.publishAfterCommit(saved);
+            }
             log.info("Successfully processed notification [{}] for recipient [{}] on parcel [{}]",
                     saved.getId(), recipientId, trackingNumber);
         } catch (DataIntegrityViolationException e) {

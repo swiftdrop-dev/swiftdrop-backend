@@ -1,11 +1,16 @@
 package com.swiftdrop.courier.service;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import java.util.Optional;
 import com.swiftdrop.courier.dto.response.CourierResponse;
 import com.swiftdrop.courier.entity.Courier;
 import com.swiftdrop.courier.exception.CourierNotFoundException;
 import com.swiftdrop.courier.repository.CourierRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
 
 @Service
 @Transactional(readOnly = true)
@@ -16,8 +21,13 @@ public class CourierService {
         this.courierRepository = courierRepository;
     }
 
+    /**
+     * Resolves a courier by directory id or by Auth user id. Dispatch refers to couriers by user id,
+     * the identity Parcel checks when a courier acts; the dispatcher UI may still send a directory id.
+     */
     public CourierResponse getCourierById(String id) {
         Courier courier = courierRepository.findById(id)
+                .or(() -> courierRepository.findByUserId(id))
                 .orElseThrow(() -> new CourierNotFoundException(id));
         return toResponse(courier);
     }
@@ -28,6 +38,36 @@ public class CourierService {
                 .or(() -> courierRepository.findById(userId))
                 .orElseThrow(() -> new CourierNotFoundException(userId));
         return toResponse(courier);
+    }
+
+    /**
+     * Returns the signed-in courier's directory entry, creating it on first use. Without this a
+     * newly registered courier has no profile, cannot go online, and is never offered work.
+     * The id is derived from the user id, so concurrent first requests create one row.
+     */
+    @Transactional
+    public CourierResponse getOrProvisionCourier(String userId, String email) {
+        Optional<Courier> existing = courierRepository.findByUserId(userId);
+        if (existing.isPresent()) {
+            return toResponse(existing.get());
+        }
+        String id = directoryIdFor(userId);
+        courierRepository.insertIfAbsent(id, userId, displayName(email), email);
+        return courierRepository.findById(id)
+                .map(this::toResponse)
+                .orElseThrow(() -> new CourierNotFoundException(userId));
+    }
+
+    static String directoryIdFor(String userId) {
+        String hex = UUID.nameUUIDFromBytes(userId.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
+        return "cou_" + hex.substring(0, 16);
+    }
+
+    private static String displayName(String email) {
+        if (email == null || email.isBlank() || !email.contains("@")) {
+            return "Courier";
+        }
+        return email.substring(0, email.indexOf('@'));
     }
 
     @Transactional
@@ -57,8 +97,16 @@ public class CourierService {
     private CourierResponse toResponse(Courier courier) {
         return new CourierResponse(
                 courier.getId(), courier.getName(), courier.getVehicleType(),
-                courier.getVehiclePlate(), courier.getRating(),
-                courier.getAvailable(), courier.getDeliveriesToday(), courier.getTotalDeliveries());
+                courier.getVehiclePlate(), toApiRating(courier.getRating()),
+                courier.getAvailable(), courier.getDeliveriesToday(), courier.getTotalDeliveries(),
+                courier.getUserId(), courier.getPhone());
+    }
+
+    /**
+     * The database stores rating as numeric(3, 2). The API continues to return a JSON number.
+     */
+    static Double toApiRating(BigDecimal rating) {
+        return rating == null ? null : rating.doubleValue();
     }
 }
 

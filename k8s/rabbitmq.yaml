@@ -1,4 +1,18 @@
 apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rabbitmq-config
+  namespace: swiftdrop
+  labels:
+    app.kubernetes.io/name: rabbitmq
+    app.kubernetes.io/part-of: swiftdrop
+data:
+  10-swiftdrop.conf: |
+    vm_memory_high_watermark.relative = 0.7
+    disk_free_limit.absolute = 256MB
+    consumer_timeout = 1800000
+---
+apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: rabbitmq-data
@@ -35,16 +49,32 @@ spec:
         app.kubernetes.io/name: rabbitmq
         app.kubernetes.io/part-of: swiftdrop
     spec:
+      serviceAccountName: swiftdrop-workload
+      automountServiceAccountToken: false
+      hostname: rabbitmq-5874cb4865-8t96x
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: rabbitmq
           image: rabbitmq:3.13-management-alpine
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - name: amqp
               containerPort: 5672
             - name: management
               containerPort: 15672
           env:
+            - name: RABBITMQ_NODENAME
+              value: rabbit@rabbitmq-5874cb4865-8t96x
             - name: RABBITMQ_DEFAULT_USER
               valueFrom:
                 configMapKeyRef:
@@ -57,38 +87,43 @@ spec:
                   key: RABBITMQ_DEFAULT_PASS
           resources:
             requests:
-              cpu: 50m
-              memory: 128Mi
+              cpu: 100m
+              memory: 256Mi
             limits:
-              memory: 512Mi
+              cpu: 500m
+              memory: 768Mi
           volumeMounts:
             - name: rabbitmq-storage
               mountPath: /var/lib/rabbitmq
+            - name: rabbitmq-config
+              mountPath: /etc/rabbitmq/conf.d/10-swiftdrop.conf
+              subPath: 10-swiftdrop.conf
+              readOnly: true
           startupProbe:
-            tcpSocket:
-              port: 5672
-            initialDelaySeconds: 10
-            periodSeconds: 5
-            timeoutSeconds: 3
-            failureThreshold: 30
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            periodSeconds: 70
+            timeoutSeconds: 60
+            failureThreshold: 12
           readinessProbe:
-            tcpSocket:
-              port: 5672
-            initialDelaySeconds: 5
-            periodSeconds: 5
-            timeoutSeconds: 3
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+            periodSeconds: 70
+            timeoutSeconds: 60
             failureThreshold: 3
           livenessProbe:
-            tcpSocket:
-              port: 5672
-            initialDelaySeconds: 15
-            periodSeconds: 10
-            timeoutSeconds: 3
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            periodSeconds: 90
+            timeoutSeconds: 60
             failureThreshold: 5
       volumes:
         - name: rabbitmq-storage
           persistentVolumeClaim:
             claimName: rabbitmq-data
+        - name: rabbitmq-config
+          configMap:
+            name: rabbitmq-config
 ---
 apiVersion: v1
 kind: Service
@@ -106,6 +141,3 @@ spec:
     - name: amqp
       port: 5672
       targetPort: 5672
-    - name: management
-      port: 15672
-      targetPort: 15672

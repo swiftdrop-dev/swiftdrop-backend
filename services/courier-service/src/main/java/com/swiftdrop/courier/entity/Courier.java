@@ -5,6 +5,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import java.math.BigDecimal;
+
 @Entity
 @Table(name = "couriers", schema = "public")
 public class Courier {
@@ -31,8 +33,8 @@ public class Courier {
     @Column(name = "vehicle_plate", length = 32)
     private String vehiclePlate;
 
-    @Column(name = "rating")
-    private Double rating;
+    @Column(name = "rating", precision = 3, scale = 2)
+    private BigDecimal rating;
 
     @Column(name = "is_available")
     private Boolean available;
@@ -47,7 +49,7 @@ public class Courier {
     }
 
     public Courier(String id, String name, String email, String phone, String vehicleType,
-                   String vehiclePlate, Double rating, Boolean available,
+                   String vehiclePlate, BigDecimal rating, Boolean available,
                    Integer deliveriesToday, Integer totalDeliveries) {
         this.id = id;
         this.name = name;
@@ -68,7 +70,7 @@ public class Courier {
     public String getPhone() { return phone; }
     public String getVehicleType() { return vehicleType; }
     public String getVehiclePlate() { return vehiclePlate; }
-    public Double getRating() { return rating; }
+    public BigDecimal getRating() { return rating; }
     public Boolean getAvailable() { return available; }
     public Integer getDeliveriesToday() { return deliveriesToday; }
     public Integer getTotalDeliveries() { return totalDeliveries; }

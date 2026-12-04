@@ -20,24 +20,11 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
-import java.util.Enumeration;
-import java.util.Set;
 
 @RestController
 public class GatewayProxyController {
 
     private static final Logger log = LoggerFactory.getLogger(GatewayProxyController.class);
-    private static final Set<String> FORWARDED_REQUEST_HEADERS = Set.of(
-            HttpHeaders.AUTHORIZATION.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.ACCEPT.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.CONTENT_TYPE.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.IF_MATCH.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.IF_NONE_MATCH.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.IF_MODIFIED_SINCE.toLowerCase(java.util.Locale.ROOT),
-            HttpHeaders.IF_UNMODIFIED_SINCE.toLowerCase(java.util.Locale.ROOT),
-            "idempotency-key",
-            "x-api-key"
-    );
 
     private final RestClient restClient;
     private final String merchantServiceUrl;
@@ -148,7 +135,7 @@ public class GatewayProxyController {
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
-        factory.setReadTimeout(Duration.ofSeconds(30));
+        factory.setReadTimeout(Duration.ofSeconds(60));
         return RestClient.builder().requestFactory(factory).build();
     }
 
@@ -281,37 +268,7 @@ public class GatewayProxyController {
     }
 
     void copyHeaders(HttpServletRequest request, HttpHeaders headers) {
-        Enumeration<String> headerNames = request.getHeaderNames();
-        while (headerNames != null && headerNames.hasMoreElements()) {
-            String name = headerNames.nextElement();
-            if (name == null || !FORWARDED_REQUEST_HEADERS.contains(name.toLowerCase(java.util.Locale.ROOT))) {
-                continue;
-            }
-            Enumeration<String> values = request.getHeaders(name);
-            while (values.hasMoreElements()) {
-                headers.add(name, values.nextElement());
-            }
-        }
-
-        // Strip any client-supplied user identity headers to prevent spoofing
-        headers.remove("X-User-Id");
-        headers.remove("x-user-id");
-        headers.remove("X-User-Roles");
-        headers.remove("x-user-roles");
-        headers.remove("X-User-Email");
-        headers.remove("x-user-email");
-        headers.remove("X-Dispatch-Service-Token");
-        headers.remove("x-dispatch-service-token");
-
-        org.springframework.security.core.Authentication auth =
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof com.swiftdrop.gateway.security.AuthenticatedJwtPrincipal principal) {
-            headers.set("X-User-Id", principal.subject());
-            headers.set("X-User-Roles", principal.role());
-            if (principal.email() != null && !principal.email().isBlank()) {
-                headers.set("X-User-Email", principal.email());
-            }
-        }
+        ForwardedRequestHeaders.copy(request, headers);
     }
 
     private ResponseEntity<byte[]> checkAuthorization(String path) {
@@ -360,7 +317,8 @@ public class GatewayProxyController {
     }
 
     private ResponseEntity<byte[]> checkCourierAccess(String path) {
-        boolean selfService = path.equals("/api/v1/couriers/me") || path.startsWith("/api/v1/couriers/me/");
+        boolean selfService = path.equals("/api/v1/couriers/me") || path.startsWith("/api/v1/couriers/me/")
+                || path.startsWith("/api/v1/tracking/couriers/me/");
         boolean directory = path.equals("/api/v1/couriers")
                 || (path.startsWith("/api/v1/couriers/")
                 && !selfService

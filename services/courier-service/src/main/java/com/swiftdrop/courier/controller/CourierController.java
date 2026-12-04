@@ -1,6 +1,12 @@
 package com.swiftdrop.courier.controller;
 
 import com.swiftdrop.courier.dto.response.CourierResponse;
+import com.swiftdrop.courier.security.UserPrincipal;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.server.ResponseStatusException;
+import com.swiftdrop.courier.dto.response.CourierResponse;
 import com.swiftdrop.courier.service.CourierService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,31 +28,32 @@ public class CourierController {
         this.courierService = courierService;
     }
 
-    private String resolveUserId(String headerUserId) {
-        org.springframework.security.core.Authentication auth =
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof com.swiftdrop.courier.security.UserPrincipal principal) {
-            return principal.getId() != null ? principal.getId().toString() : principal.getEmail();
+    private static UserPrincipal currentUser() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal && principal.getId() != null) {
+            return principal;
         }
-        if (headerUserId != null && !headerUserId.isBlank()) {
-            return headerUserId;
-        }
-        return "cou_001";
+        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+    }
+
+    /** Couriers get a directory entry on first use; an admin looking up "me" does not create one. */
+    private CourierResponse myProfile(UserPrincipal user) {
+        String userId = user.getId().toString();
+        return "courier".equals(user.getRole())
+                ? courierService.getOrProvisionCourier(userId, user.getEmail())
+                : courierService.getCourierByUserId(userId);
     }
 
     @GetMapping("/me")
-    public ResponseEntity<CourierResponse> getMyProfile(
-            @RequestHeader(value = "X-User-Id", required = false) String headerUserId) {
-        String userId = resolveUserId(headerUserId);
-        return ResponseEntity.ok(courierService.getCourierByUserId(userId));
+    public ResponseEntity<CourierResponse> getMyProfile() {
+        return ResponseEntity.ok(myProfile(currentUser()));
     }
 
     @PutMapping("/me/availability")
-    public ResponseEntity<CourierResponse> updateMyAvailability(
-            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
-            @RequestBody CourierAvailabilityRequest request) {
-        String userId = resolveUserId(headerUserId);
-        return ResponseEntity.ok(courierService.updateAvailability(userId, request.isAvailable()));
+    public ResponseEntity<CourierResponse> updateMyAvailability(@RequestBody CourierAvailabilityRequest request) {
+        UserPrincipal user = currentUser();
+        myProfile(user);
+        return ResponseEntity.ok(courierService.updateAvailability(user.getId().toString(), request.isAvailable()));
     }
 
     @GetMapping("/{id}")

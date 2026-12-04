@@ -73,11 +73,12 @@ class ReceiptControllerTest {
 
         byte[] samplePdf = "%PDF-1.4 test binary data".getBytes();
 
-        when(parcelServiceClient.getParcelByTrackingNumber("SWF-2026-ABCD1234")).thenReturn(parcel);
+        when(parcelServiceClient.getParcelByTrackingNumber("SWF-2026-ABCD1234", "Bearer test")).thenReturn(parcel);
         when(receiptPdfService.generateParcelReceipt(any(ParcelResponseDto.class))).thenReturn(samplePdf);
 
         authenticate(SENDER_ID, "customer");
         mockMvc.perform(get("/api/v1/receipts/SWF-2026-ABCD1234")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer test")
                         .header("X-User-Id", OTHER_ID.toString())
                         .header("X-User-Roles", "admin"))
                 .andExpect(status().isOk())
@@ -98,11 +99,12 @@ class ReceiptControllerTest {
 
         byte[] samplePdf = "%PDF-1.4 admin override".getBytes();
 
-        when(parcelServiceClient.getParcelByTrackingNumber("SWF-2026-ABCD1234")).thenReturn(parcel);
+        when(parcelServiceClient.getParcelByTrackingNumber("SWF-2026-ABCD1234", "Bearer test")).thenReturn(parcel);
         when(receiptPdfService.generateParcelReceipt(any(ParcelResponseDto.class))).thenReturn(samplePdf);
 
         authenticate(ADMIN_ID, "admin");
         mockMvc.perform(get("/api/v1/receipts/SWF-2026-ABCD1234")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer test")
                         .header("X-User-Id", OTHER_ID.toString()))
                 .andExpect(status().isOk())
                 .andExpect(content().bytes(samplePdf));
@@ -118,10 +120,11 @@ class ReceiptControllerTest {
                 .finalFee(new BigDecimal("750.00"))
                 .build();
 
-        when(parcelServiceClient.getParcelByTrackingNumber("SWF-2026-ABCD1234")).thenReturn(parcel);
+        when(parcelServiceClient.getParcelByTrackingNumber("SWF-2026-ABCD1234", "Bearer test")).thenReturn(parcel);
 
         authenticate(OTHER_ID, "customer");
         mockMvc.perform(get("/api/v1/receipts/SWF-2026-ABCD1234")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer test")
                         .header("X-User-Id", SENDER_ID.toString()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
@@ -131,7 +134,7 @@ class ReceiptControllerTest {
     @Test
     @DisplayName("Unauthenticated receipt download is rejected")
     void unauthenticatedReceiptIsRejected() throws Exception {
-        when(parcelServiceClient.getParcelByTrackingNumber("SWF-2026-ABCD1234")).thenReturn(
+        when(parcelServiceClient.getParcelByTrackingNumber("SWF-2026-ABCD1234", "Bearer test")).thenReturn(
                 ParcelResponseDto.builder().trackingNumber("SWF-2026-ABCD1234").senderId(SENDER_ID.toString()).build());
 
         mockMvc.perform(get("/api/v1/receipts/SWF-2026-ABCD1234"))

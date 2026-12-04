@@ -58,12 +58,13 @@ class DispatchQueueQueryTest {
         assertThat(second.getContent()).hasSize(1);
         assertThat(all.getTotalElements()).isEqualTo(4);
 
-        DispatchJobSummaryResponse priced = first.getContent().stream()
-                .filter(job -> job.getTotalFee() != null)
+        DispatchJobSummaryResponse located = all.getContent().stream()
+                .filter(job -> "SWF-A-1".equals(job.getTrackingNumber()))
                 .findFirst()
                 .orElseThrow();
-        assertThat(priced.getPickupLatitude()).isEqualByComparingTo("6.9271000");
-        assertThat(priced.getDeliveryLongitude()).isEqualByComparingTo("79.8500000");
+        assertThat(located.getPickupLatitude()).isEqualByComparingTo("6.9271000");
+        assertThat(located.getDeliveryLongitude()).isEqualByComparingTo("79.8500000");
+        assertThat(located.getTotalFee()).isEqualByComparingTo("850.00");
         DispatchJobSummaryResponse unpriced = all.getContent().stream()
                 .filter(job -> "SWF-A-2".equals(job.getTrackingNumber()))
                 .findFirst()
@@ -74,9 +75,10 @@ class DispatchQueueQueryTest {
     @Test
     void activeAssignmentsIncludeJobsBeyondTheFirstHundred() {
         for (int index = 0; index < 101; index++) {
-            saveJob(null, "SWF-ACTIVE-" + index, DispatchStatus.ACCEPTED, "cou_" + index, null);
+            saveJob(null, "SWF-ACTIVE-" + index, DispatchStatus.ACCEPTED,
+                    String.format("00000000-0000-4000-8000-%012d", index), null);
         }
-        saveJob(null, "SWF-DONE", DispatchStatus.COMPLETED, "cou_done", null);
+        saveJob(null, "SWF-DONE", DispatchStatus.COMPLETED, "00000000-0000-4000-8000-000000000999", null);
 
         assertThat(jobService.getActiveAssignments()).hasSize(101);
         assertThat(jobService.getActiveAssignments())
@@ -87,10 +89,12 @@ class DispatchQueueQueryTest {
 
     @Test
     void activeAssignmentUsesFreshCourierLocationAndLeavesMissingLocationEmpty() {
-        saveJob(null, "SWF-LOCATED", DispatchStatus.IN_PROGRESS, "cou_located", new BigDecimal("500.00"));
-        saveJob(null, "SWF-STALE", DispatchStatus.ACCEPTED, "cou_stale", null);
-        cacheRepository.save(cache("cou_located", new BigDecimal("6.9100000"), new BigDecimal("79.8600000"), Instant.now()));
-        cacheRepository.save(cache("cou_stale", new BigDecimal("6.9000000"), new BigDecimal("79.8500000"), Instant.now().minus(20, ChronoUnit.MINUTES)));
+        String locatedCourier = "44444444-4444-4444-8444-444444444444";
+        String staleCourier = "55555555-5555-4555-8555-555555555555";
+        saveJob(null, "SWF-LOCATED", DispatchStatus.IN_PROGRESS, locatedCourier, new BigDecimal("500.00"));
+        saveJob(null, "SWF-STALE", DispatchStatus.ACCEPTED, staleCourier, null);
+        cacheRepository.save(cache(locatedCourier, new BigDecimal("6.9100000"), new BigDecimal("79.8600000"), Instant.now()));
+        cacheRepository.save(cache(staleCourier, new BigDecimal("6.9000000"), new BigDecimal("79.8500000"), Instant.now().minus(20, ChronoUnit.MINUTES)));
 
         DispatchJobSummaryResponse located = jobService.getActiveAssignments().stream()
                 .filter(job -> "SWF-LOCATED".equals(job.getTrackingNumber()))

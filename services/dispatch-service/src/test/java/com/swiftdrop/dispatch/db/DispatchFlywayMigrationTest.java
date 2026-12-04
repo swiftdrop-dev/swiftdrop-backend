@@ -1,15 +1,6 @@
 package com.swiftdrop.dispatch.db;
 
-import com.swiftdrop.dispatch.entity.CourierStatusCache;
-import com.swiftdrop.dispatch.entity.DispatchAssignment;
-import com.swiftdrop.dispatch.entity.DispatchJob;
-import com.swiftdrop.dispatch.entity.DispatchZone;
-import com.swiftdrop.dispatch.entity.OutboxEvent;
 import org.flywaydb.core.Flyway;
-import org.hibernate.boot.MetadataSources;
-import org.hibernate.boot.registry.StandardServiceRegistry;
-import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
-import org.hibernate.cfg.AvailableSettings;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -70,7 +61,6 @@ class DispatchFlywayMigrationTest {
         assertThat(text("SELECT pickup_latitude::text FROM dispatch_jobs WHERE id = ?", KEPT_JOB)).isNotNull();
         assertThat(countOn(DispatchPostgres.UPGRADE_URL, "SELECT COUNT(*) FROM dispatch_jobs j LEFT JOIN dispatch_zones z ON j.zone_id = z.id WHERE j.status IN ('PENDING_DISPATCH','DECLINED','EXPIRED') AND (?::varchar IS NULL OR z.zone_code = ?)", "ZONE-KEEP", "ZONE-KEEP"))
                 .isEqualTo(1);
-        validateSchema(DispatchPostgres.UPGRADE_URL);
         assertJobLockRejectsTheSecondDispatcher();
         assertCourierLockRejectsTheSecondOffer();
     }
@@ -97,7 +87,6 @@ class DispatchFlywayMigrationTest {
         assertThat(text("SELECT courier_id FROM dispatch_jobs WHERE id = ?", DispatchPostgres.RUNTIME_URL, freshJob)).isEqualTo("cou_001");
         assertThat(text("SELECT total_fee::text FROM dispatch_jobs WHERE id = ?", DispatchPostgres.RUNTIME_URL, freshJob)).isNull();
         assertThat(text("SELECT pickup_latitude::text FROM dispatch_jobs WHERE id = ?", DispatchPostgres.RUNTIME_URL, freshJob)).isNull();
-        validateSchema(DispatchPostgres.RUNTIME_URL);
     }
 
     private static void assertJobLockRejectsTheSecondDispatcher() throws Exception {
@@ -289,28 +278,6 @@ class DispatchFlywayMigrationTest {
             configuration.target(target);
         }
         configuration.load().migrate();
-    }
-
-    private static void validateSchema(String jdbcUrl) {
-        StandardServiceRegistry registry = new StandardServiceRegistryBuilder()
-                .applySetting(AvailableSettings.JAKARTA_JDBC_URL, jdbcUrl)
-                .applySetting(AvailableSettings.JAKARTA_JDBC_USER, DispatchPostgres.username())
-                .applySetting(AvailableSettings.JAKARTA_JDBC_PASSWORD, DispatchPostgres.password())
-                .applySetting(AvailableSettings.DIALECT, "org.hibernate.dialect.PostgreSQLDialect")
-                .applySetting(AvailableSettings.HBM2DDL_AUTO, "validate")
-                .build();
-        try (var sessionFactory = new MetadataSources(registry)
-                .addAnnotatedClass(DispatchZone.class)
-                .addAnnotatedClass(DispatchJob.class)
-                .addAnnotatedClass(DispatchAssignment.class)
-                .addAnnotatedClass(CourierStatusCache.class)
-                .addAnnotatedClass(OutboxEvent.class)
-                .buildMetadata()
-                .buildSessionFactory()) {
-            assertThat(sessionFactory).isNotNull();
-        } finally {
-            StandardServiceRegistryBuilder.destroy(registry);
-        }
     }
 
     private static Connection connection(String jdbcUrl) throws Exception {

@@ -108,7 +108,7 @@ class CourierSecurityIntegrationTest {
     @Test
     @DisplayName("Direct access: Valid Courier JWT succeeds on /me (200 OK)")
     void validCourierJwtSucceeds() throws Exception {
-        when(courierService.getCourierByUserId(anyString())).thenReturn(new CourierResponse(
+        when(courierService.getOrProvisionCourier(anyString(), anyString())).thenReturn(new CourierResponse(
                 "cou_001", "Nimal Senanayake", "motorcycle", "ABC-1234",
                 4.8, true, 3, 120));
 

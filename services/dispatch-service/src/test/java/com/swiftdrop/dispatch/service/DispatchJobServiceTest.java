@@ -88,7 +88,7 @@ class DispatchJobServiceTest {
     void setUp() {
         jobId = UUID.randomUUID();
         parcelId = UUID.randomUUID();
-        courierId = "cou_001";
+        courierId = "42c7e74e-3bf3-45fb-8423-6818000b32bf";
         dispatcherId = UUID.randomUUID();
     }
 
@@ -138,7 +138,7 @@ class DispatchJobServiceTest {
         job.setStatus(DispatchStatus.PENDING_DISPATCH);
 
         when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(job));
-        when(courierDirectoryClient.requireEligible(courierId)).thenReturn(new CourierSnapshot(courierId, true));
+        when(courierDirectoryClient.requireEligible(courierId)).thenReturn(linked(courierId));
         when(courierCacheRepository.findByCourierIdForUpdate(courierId)).thenReturn(Optional.of(assignableCourier(courierId)));
         when(jobRepository.save(any(DispatchJob.class))).thenAnswer(i -> i.getArgument(0));
 
@@ -153,22 +153,25 @@ class DispatchJobServiceTest {
     }
 
     @Test
-    @DisplayName("Should reject an offer when the courier projection is unavailable")
-    void testManualAssign_UnavailableCourier() {
+    @DisplayName("Directory availability is authoritative and refreshes a stale projection")
+    void testManualAssign_RefreshesStaleProjection() {
         DispatchJob job = pendingJob();
         CourierStatusCache courier = assignableCourier(courierId);
         courier.setIsAvailable(false);
+        courier.setIsOnline(false);
 
         when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(job));
-        when(courierDirectoryClient.requireEligible(courierId)).thenReturn(new CourierSnapshot(courierId, true));
+        when(courierDirectoryClient.requireEligible("cou_001")).thenReturn(linked(courierId));
         when(courierCacheRepository.findByCourierIdForUpdate(courierId)).thenReturn(Optional.of(courier));
+        when(jobRepository.save(any(DispatchJob.class))).thenAnswer(i -> i.getArgument(0));
 
-        ManualAssignCourierRequest request = new ManualAssignCourierRequest(courierId, "Unavailable");
+        DispatchJobResponse response = jobService.manualAssignCourier(
+                jobId, new ManualAssignCourierRequest("cou_001", "offer"), dispatcherId);
 
-        assertThatThrownBy(() -> jobService.manualAssignCourier(jobId, request, dispatcherId))
-                .isInstanceOf(InvalidDispatchStateException.class)
-                .hasMessage("Courier is not available for assignment");
-        verify(jobRepository, never()).save(any());
+        assertThat(response.getCourierId()).isEqualTo(courierId);
+        assertThat(courier.getIsAvailable()).isTrue();
+        assertThat(courier.getCourierName()).isEqualTo("Nimal Senanayake");
+        verify(courierCacheRepository).insertIfAbsent(courierId, "Nimal Senanayake", "076-9876543", "MOTORCYCLE", true);
     }
 
     @Test
@@ -221,25 +224,27 @@ class DispatchJobServiceTest {
     @DisplayName("Should reject an offer when the courier has no dispatch status row")
     void testManualAssign_MissingCache() {
         when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(pendingJob()));
-        when(courierDirectoryClient.requireEligible(courierId)).thenReturn(new CourierSnapshot(courierId, true));
+        when(courierDirectoryClient.requireEligible(courierId)).thenReturn(linked(courierId));
         when(courierCacheRepository.findByCourierIdForUpdate(courierId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> jobService.manualAssignCourier(jobId, new ManualAssignCourierRequest(courierId, "offer"), dispatcherId))
                 .isInstanceOf(InvalidDispatchStateException.class)
                 .hasMessage("Courier is not eligible for assignment");
+        verify(courierCacheRepository).insertIfAbsent(eq(courierId), any(), any(), any(), eq(true));
         verify(jobRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("Should reject an offer when the courier already has an active assignment")
+    @DisplayName("Should reject an offer when the courier already has a pending offer")
     void testManualAssign_ConflictingCourier() {
         when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(pendingJob()));
-        when(courierDirectoryClient.requireEligible(courierId)).thenReturn(new CourierSnapshot(courierId, true));
+        when(courierDirectoryClient.requireEligible(courierId)).thenReturn(linked(courierId));
         when(courierCacheRepository.findByCourierIdForUpdate(courierId)).thenReturn(Optional.of(assignableCourier(courierId)));
         when(jobRepository.existsByCourierIdAndStatusInAndIdNot(eq(courierId), any(), eq(jobId))).thenReturn(true);
 
         assertThatThrownBy(() -> jobService.manualAssignCourier(jobId, new ManualAssignCourierRequest(courierId, "offer"), dispatcherId))
-                .isInstanceOf(AssignmentConflictException.class);
+                .isInstanceOf(AssignmentConflictException.class)
+                .hasMessage("Courier already has a pending offer");
         verify(jobRepository, never()).save(any());
     }
 
@@ -262,11 +267,12 @@ class DispatchJobServiceTest {
         courier.setCourierId(courierId);
         courier.setActiveDeliveriesCount(0);
 
-        when(jobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(job));
         when(assignmentRepository.findFirstByDispatchJobIdAndDecisionOrderByAttemptNumberDesc(jobId, AssignmentDecision.OFFERED))
                 .thenReturn(Optional.of(assignment));
         when(courierCacheRepository.findById(courierId)).thenReturn(Optional.of(courier));
-        when(jobRepository.save(any(DispatchJob.class))).thenAnswer(i -> i.getArgument(0));
+        when(jobRepository.saveAndFlush(any(DispatchJob.class))).thenAnswer(i -> i.getArgument(0));
+        when(jobRepository.countByCourierIdAndStatusIn(eq(courierId), any())).thenReturn(1L);
 
         CourierOfferDecisionRequest decisionRequest = new CourierOfferDecisionRequest(true, null);
         DispatchJobResponse response = jobService.handleCourierDecision(jobId, courierId, decisionRequest);
@@ -291,7 +297,7 @@ class DispatchJobServiceTest {
         assignment.setCourierId(courierId);
         assignment.setDecision(AssignmentDecision.OFFERED);
 
-        when(jobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(job));
         when(assignmentRepository.findFirstByDispatchJobIdAndDecisionOrderByAttemptNumberDesc(jobId, AssignmentDecision.OFFERED))
                 .thenReturn(Optional.of(assignment));
         when(jobRepository.save(any(DispatchJob.class))).thenAnswer(i -> i.getArgument(0));
@@ -320,5 +326,9 @@ class DispatchJobServiceTest {
         courier.setIsOnline(true);
         courier.setIsAvailable(true);
         return courier;
+    }
+
+    private static CourierSnapshot linked(String userId) {
+        return new CourierSnapshot("cou_001", true, userId, "Nimal Senanayake", "076-9876543", "MOTORCYCLE", 4.92);
     }
 }

@@ -33,6 +33,8 @@ public interface DispatchJobRepository extends JpaRepository<DispatchJob, UUID> 
 
     List<DispatchJob> findByCourierIdAndStatusIn(String courierId, Collection<DispatchStatus> statuses);
 
+    long countByCourierIdAndStatusIn(String courierId, Collection<DispatchStatus> statuses);
+
     boolean existsByCourierIdAndStatusInAndIdNot(String courierId, Collection<DispatchStatus> statuses, UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
