@@ -15,6 +15,7 @@ import com.swiftdrop.merchant.entity.Merchant;
 import com.swiftdrop.merchant.entity.MerchantApiCredential;
 import com.swiftdrop.merchant.entity.MerchantOrder;
 import com.swiftdrop.merchant.entity.enums.MerchantStatus;
+import com.swiftdrop.merchant.exception.IdempotencyConflictException;
 import com.swiftdrop.merchant.exception.ResourceNotFoundException;
 import com.swiftdrop.merchant.exception.UnauthenticatedException;
 import com.swiftdrop.merchant.exception.UnauthorizedException;
@@ -22,10 +23,14 @@ import com.swiftdrop.merchant.repository.MerchantOrderRepository;
 import com.swiftdrop.merchant.repository.MerchantRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -43,20 +48,43 @@ public class MerchantOrderService {
     private final MerchantRepository merchantRepository;
     private final MerchantCredentialService merchantCredentialService;
     private final ParcelServiceClient parcelServiceClient;
+    private final TransactionTemplate requiresNewTransactionTemplate;
 
     public MerchantOrderService(
             MerchantOrderRepository merchantOrderRepository,
             MerchantRepository merchantRepository,
             MerchantCredentialService merchantCredentialService,
             ParcelServiceClient parcelServiceClient) {
+        this(merchantOrderRepository, merchantRepository, merchantCredentialService, parcelServiceClient, null);
+    }
+
+    @Autowired
+    public MerchantOrderService(
+            MerchantOrderRepository merchantOrderRepository,
+            MerchantRepository merchantRepository,
+            MerchantCredentialService merchantCredentialService,
+            ParcelServiceClient parcelServiceClient,
+            PlatformTransactionManager transactionManager) {
         this.merchantOrderRepository = merchantOrderRepository;
         this.merchantRepository = merchantRepository;
         this.merchantCredentialService = merchantCredentialService;
         this.parcelServiceClient = parcelServiceClient;
+        if (transactionManager != null) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTransactionTemplate = template;
+        } else {
+            this.requiresNewTransactionTemplate = null;
+        }
     }
 
     @Transactional(readOnly = true)
     public Merchant resolveMerchant(String xApiKey, String authorization, UUID currentUserId) {
+        return resolveMerchant(xApiKey, authorization, currentUserId, new String[0]);
+    }
+
+    @Transactional(readOnly = true)
+    public Merchant resolveMerchant(String xApiKey, String authorization, UUID currentUserId, String... acceptedScopes) {
         String rawApiKey = null;
         if (xApiKey != null && !xApiKey.isBlank()) {
             rawApiKey = xApiKey.trim();
@@ -74,8 +102,10 @@ public class MerchantOrderService {
             if (credOpt.isEmpty()) {
                 throw new UnauthenticatedException("Invalid, expired, or revoked API key");
             }
-            Merchant merchant = credOpt.get().getMerchant();
+            MerchantApiCredential credential = credOpt.get();
+            Merchant merchant = credential.getMerchant();
             verifyMerchantApproved(merchant);
+            verifyCredentialScope(credential, acceptedScopes);
             return merchant;
         }
 
@@ -87,6 +117,27 @@ public class MerchantOrderService {
         }
 
         throw new UnauthenticatedException("Authentication required: provide an X-API-Key or Bearer token");
+    }
+
+    private void verifyCredentialScope(MerchantApiCredential credential, String... acceptedScopes) {
+        if (acceptedScopes == null || acceptedScopes.length == 0) {
+            return;
+        }
+        String rawScopes = credential.getScopes();
+        if (rawScopes == null || rawScopes.isBlank()) {
+            throw new UnauthorizedException("API key lacks required scope for this operation");
+        }
+        java.util.Set<String> granted = java.util.Arrays.stream(rawScopes.split(","))
+                .map(s -> s.trim().toLowerCase(java.util.Locale.ROOT))
+                .filter(s -> !s.isEmpty())
+                .collect(java.util.stream.Collectors.toSet());
+        boolean permitted = java.util.Arrays.stream(acceptedScopes)
+                .filter(java.util.Objects::nonNull)
+                .map(s -> s.trim().toLowerCase(java.util.Locale.ROOT))
+                .anyMatch(granted::contains);
+        if (!permitted) {
+            throw new UnauthorizedException("API key lacks required scope for this operation");
+        }
     }
 
     private void verifyMerchantApproved(Merchant merchant) {
@@ -102,8 +153,13 @@ public class MerchantOrderService {
             Optional<MerchantOrder> existingByIdempotency = merchantOrderRepository
                     .findByMerchantIdAndIdempotencyKey(merchant.getId(), idempotencyKey.trim());
             if (existingByIdempotency.isPresent()) {
+                MerchantOrder existing = existingByIdempotency.get();
+                if (!matchesIdempotentPayload(existing, request)) {
+                    throw new IdempotencyConflictException(
+                            "Idempotency-Key was already used with a different order payload");
+                }
                 log.info("Idempotent order playback for merchant [{}] and key [{}]", merchant.getId(), idempotencyKey);
-                return toResponse(existingByIdempotency.get());
+                return toResponse(existing);
             }
         }
 
@@ -172,7 +228,6 @@ public class MerchantOrderService {
         return toResponse(saved);
     }
 
-    @Transactional
     public BulkMerchantOrderResponse createBulkOrders(Merchant merchant, BulkMerchantOrderRequest bulkRequest) {
         List<MerchantOrderResponse> successfulOrders = new ArrayList<>();
         List<BulkOrderErrorItem> failedOrders = new ArrayList<>();
@@ -181,14 +236,17 @@ public class MerchantOrderService {
         for (int i = 0; i < orders.size(); i++) {
             MerchantOrderCreateRequest req = orders.get(i);
             try {
-                MerchantOrderResponse created = createOrder(merchant, req, null);
+                validateBulkOrderItem(req);
+                MerchantOrderResponse created = requiresNewTransactionTemplate != null
+                        ? requiresNewTransactionTemplate.execute(status -> createOrder(merchant, req, null))
+                        : createOrder(merchant, req, null);
                 successfulOrders.add(created);
             } catch (Exception ex) {
                 log.warn("Failed to create bulk order at index [{}]: {}", i, ex.getMessage());
                 failedOrders.add(new BulkOrderErrorItem(
                         i,
-                        req.getMerchantOrderRef(),
-                        "CREATION_FAILED",
+                        req != null ? req.getMerchantOrderRef() : null,
+                        ex instanceof IllegalArgumentException ? "VALIDATION_FAILED" : "CREATION_FAILED",
                         ex.getMessage()
                 ));
             }
@@ -201,6 +259,38 @@ public class MerchantOrderService {
                 successfulOrders,
                 failedOrders
         );
+    }
+
+    private void validateBulkOrderItem(MerchantOrderCreateRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("Order item must not be null");
+        }
+        if (req.getWeightKg() == null || req.getWeightKg().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Weight must be greater than zero");
+        }
+    }
+
+    private boolean matchesIdempotentPayload(MerchantOrder existing, MerchantOrderCreateRequest request) {
+        if (request.getMerchantOrderRef() != null && !request.getMerchantOrderRef().isBlank()
+                && existing.getMerchantOrderRef() != null
+                && !request.getMerchantOrderRef().trim().equals(existing.getMerchantOrderRef())) {
+            return false;
+        }
+        if (request.getRecipient() != null) {
+            if (request.getRecipient().name() != null && existing.getRecipientName() != null
+                    && !request.getRecipient().name().trim().equals(existing.getRecipientName())) {
+                return false;
+            }
+            if (request.getRecipient().phone() != null && existing.getRecipientPhone() != null
+                    && !request.getRecipient().phone().trim().equals(existing.getRecipientPhone())) {
+                return false;
+            }
+        }
+        if (request.getWeightKg() != null && existing.getWeightKg() != null
+                && request.getWeightKg().compareTo(existing.getWeightKg()) != 0) {
+            return false;
+        }
+        return true;
     }
 
     @Transactional(readOnly = true)

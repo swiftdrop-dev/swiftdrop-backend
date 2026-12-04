@@ -8,6 +8,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 public class OutboxEventService {
 
@@ -25,5 +27,10 @@ public class OutboxEventService {
         OutboxEvent saved = outboxEventRepository.save(event);
         log.info("Saved parcel outbox event [type={}, aggregateId={}]", eventType, aggregateId);
         return saved;
+    }
+
+    @Transactional(readOnly = true)
+    public List<OutboxEvent> findEventsForAggregate(String aggregateId) {
+        return outboxEventRepository.findByAggregateId(aggregateId);
     }
 }

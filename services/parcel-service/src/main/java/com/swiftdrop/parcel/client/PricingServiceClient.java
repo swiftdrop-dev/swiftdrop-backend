@@ -3,6 +3,7 @@ package com.swiftdrop.parcel.client;
 import com.swiftdrop.parcel.exception.PricingUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -20,10 +21,17 @@ public class PricingServiceClient {
 
     private final RestClient restClient;
 
-    public PricingServiceClient(@Value("${services.pricing.url:http://localhost:8083}") String pricingServiceUrl) {
+    public PricingServiceClient(String pricingServiceUrl) {
+        this(pricingServiceUrl, 15);
+    }
+
+    @Autowired
+    public PricingServiceClient(
+            @Value("${services.pricing.url:http://localhost:8083}") String pricingServiceUrl,
+            @Value("${services.pricing.read-timeout-seconds:15}") int readTimeoutSeconds) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout((int) Duration.ofSeconds(3).toMillis());
-        factory.setReadTimeout((int) Duration.ofSeconds(5).toMillis());
+        factory.setConnectTimeout((int) Duration.ofSeconds(5).toMillis());
+        factory.setReadTimeout((int) Duration.ofSeconds(Math.max(5, readTimeoutSeconds)).toMillis());
         this.restClient = RestClient.builder()
                 .baseUrl(pricingServiceUrl)
                 .requestFactory(factory)

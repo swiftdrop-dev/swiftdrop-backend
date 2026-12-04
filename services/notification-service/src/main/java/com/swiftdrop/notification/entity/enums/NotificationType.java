@@ -7,5 +7,6 @@ public enum NotificationType {
     IN_TRANSIT,
     OUT_FOR_DELIVERY,
     DELIVERY_FAILED,
-    DELIVERY_SUCCESSFUL
+    DELIVERY_SUCCESSFUL,
+    DELIVERY_OTP
 }

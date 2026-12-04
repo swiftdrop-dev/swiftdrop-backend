@@ -60,6 +60,11 @@ public class TrackingQueryService {
 
     @Transactional(readOnly = true)
     public CustomerTrackingResponse getCustomerTracking(String trackingNumber, String userId, String userRoles) {
+        return getCustomerTracking(trackingNumber, userId, userRoles, null);
+    }
+
+    @Transactional(readOnly = true)
+    public CustomerTrackingResponse getCustomerTracking(String trackingNumber, String userId, String userRoles, String authorizationHeader) {
         if (userId == null || userId.isBlank()) {
             throw new UnauthorizedException("Authentication required to access detailed tracking");
         }
@@ -69,7 +74,7 @@ public class TrackingQueryService {
             throw new ResourceNotFoundException("No tracking records found for tracking number: " + trackingNumber);
         }
 
-        verifyOwnership(trackingNumber, userId, userRoles, events);
+        verifyOwnership(trackingNumber, userId, userRoles, events, authorizationHeader);
 
         TrackingEvent first = events.get(0);
         EffectiveState effective = computeEffectiveState(events);
@@ -86,6 +91,10 @@ public class TrackingQueryService {
     }
 
     public void verifyOwnership(String trackingNumber, String userId, String userRoles, List<TrackingEvent> events) {
+        verifyOwnership(trackingNumber, userId, userRoles, events, null);
+    }
+
+    public void verifyOwnership(String trackingNumber, String userId, String userRoles, List<TrackingEvent> events, String authorizationHeader) {
         boolean isPrivileged = userRoles != null && (
                 userRoles.toLowerCase().contains("admin") ||
                 userRoles.toLowerCase().contains("dispatcher") ||
@@ -104,7 +113,9 @@ public class TrackingQueryService {
         }
 
         if (ownerId == null && parcelServiceClient != null) {
-            ParcelResponseDto parcel = parcelServiceClient.getParcelByTrackingNumber(trackingNumber);
+            ParcelResponseDto parcel = (authorizationHeader != null && !authorizationHeader.isBlank())
+                    ? parcelServiceClient.getParcelByTrackingNumber(trackingNumber, authorizationHeader)
+                    : parcelServiceClient.getParcelByTrackingNumber(trackingNumber);
             if (parcel != null && parcel.getSenderId() != null) {
                 ownerId = parcel.getSenderId();
             }
@@ -235,8 +246,8 @@ public class TrackingQueryService {
         }
         String s = status.trim().toLowerCase();
         return switch (s) {
-            case "created", "pending_dispatch" -> "pending";
-            case "assigned_pending_acceptance", "accepted" -> "assigned";
+            case "created", "pending_dispatch", "assigned_pending_acceptance" -> "pending";
+            case "accepted" -> "assigned";
             case "failed" -> "delivery_failed";
             default -> s;
         };

@@ -87,6 +87,20 @@ public class DeliveryPhotoProofService {
                 proof.getByteSize(), proof.getUploadedAt());
     }
 
+    public record RetrievedDeliveryPhoto(byte[] bytes, String contentType, String format) {}
+
+    @Transactional(readOnly = true)
+    public RetrievedDeliveryPhoto retrieve(String parcelId, UUID proofId) {
+        if (parcelId == null || parcelId.isBlank() || proofId == null) {
+            throw new IllegalArgumentException("Parcel and proof identifiers are required");
+        }
+        ParcelDeliveryPhotoProof proof = proofRepository.findByIdAndParcelId(proofId, parcelId)
+                .orElseThrow(() -> new ParcelNotFoundException(parcelId));
+        byte[] bytes = storage.readByAssetId(proof.getCloudinaryAssetId())
+                .orElseThrow(() -> new ParcelNotFoundException(parcelId));
+        return new RetrievedDeliveryPhoto(bytes, proof.getContentType(), proof.getVerifiedFormat());
+    }
+
     private void verifyProviderMetadata(StoredDeliveryPhoto stored, ValidatedDeliveryPhoto verified) {
         String expectedProviderFormat = "jpeg".equals(verified.format()) ? "jpg" : "png";
         if (stored == null || stored.assetId() == null || stored.assetId().isBlank()

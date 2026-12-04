@@ -126,10 +126,25 @@ public class NotificationLifecycleEventConsumer {
         }
 
         String recipientId = resolveRecipientId(payload);
+        if (recipientId == null || recipientId.isBlank()) {
+            log.warn("Ignoring notification event [eventId={}, type={}] with missing recipient identifier for parcel [{}]",
+                    eventId, notificationType, trackingNumber);
+            return;
+        }
         String recipientEmail = getString(payload, "senderEmail");
         if (recipientEmail == null) recipientEmail = getString(payload, "recipientEmail");
         String recipientPhone = getString(payload, "senderPhone");
         if (recipientPhone == null) recipientPhone = getString(payload, "recipientPhone");
+
+        NotificationChannel channel = NotificationChannel.EMAIL;
+        if (notificationType == NotificationType.DELIVERY_OTP) {
+            String otpCode = getString(payload, "otpCode");
+            if (otpCode == null || otpCode.isBlank()) {
+                log.warn("Ignoring DELIVERY_OTP event [eventId={}] with missing otpCode for parcel [{}]", eventId, trackingNumber);
+                return;
+            }
+            channel = NotificationChannel.SMS;
+        }
 
         NotificationTemplateContent content = templateService.generateContent(notificationType, trackingNumber, payload);
 
@@ -140,7 +155,7 @@ public class NotificationLifecycleEventConsumer {
                 recipientId,
                 recipientEmail,
                 recipientPhone,
-                NotificationChannel.EMAIL,
+                channel,
                 notificationType,
                 content.subject(),
                 content.message(),
@@ -166,6 +181,9 @@ public class NotificationLifecycleEventConsumer {
         String status = getString(payload, "status");
         String type = eventType != null ? eventType.toUpperCase() : "";
 
+        if (type.contains("PARCEL_OTP_ISSUED") || type.contains("DELIVERY_OTP")) {
+            return NotificationType.DELIVERY_OTP;
+        }
         if (type.contains("CREATED") || type.contains("BOOKING")) {
             return NotificationType.BOOKING_CONFIRMED;
         }
@@ -213,10 +231,7 @@ public class NotificationLifecycleEventConsumer {
         if (recipientId == null || recipientId.isBlank()) {
             recipientId = getString(payload, "recipientId");
         }
-        if (recipientId == null || recipientId.isBlank()) {
-            recipientId = "cust_anonymous";
-        }
-        return recipientId;
+        return (recipientId != null && !recipientId.isBlank()) ? recipientId : null;
     }
 
     private String getString(Map<String, Object> map, String key) {

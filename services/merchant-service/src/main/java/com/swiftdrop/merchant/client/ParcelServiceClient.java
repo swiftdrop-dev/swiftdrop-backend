@@ -2,6 +2,7 @@ package com.swiftdrop.merchant.client;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -25,14 +26,20 @@ public class ParcelServiceClient {
     private final String parcelServiceUrl;
     private final String jwtSecret;
 
+    public ParcelServiceClient(String parcelServiceUrl, String jwtSecret) {
+        this(parcelServiceUrl, jwtSecret, 20);
+    }
+
+    @Autowired
     public ParcelServiceClient(
             @Value("${services.parcel.url:http://localhost:8082}") String parcelServiceUrl,
-            @Value("${merchant.security.jwt-secret:${jwt.secret:${JWT_SECRET}}}") String jwtSecret) {
+            @Value("${merchant.security.jwt-secret:${jwt.secret:${JWT_SECRET}}}") String jwtSecret,
+            @Value("${services.parcel.read-timeout-seconds:20}") int readTimeoutSeconds) {
         this.parcelServiceUrl = parcelServiceUrl;
         this.jwtSecret = jwtSecret != null && !jwtSecret.isBlank() ? jwtSecret : "";
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout((int) Duration.ofSeconds(3).toMillis());
-        factory.setReadTimeout((int) Duration.ofSeconds(5).toMillis());
+        factory.setConnectTimeout((int) Duration.ofSeconds(5).toMillis());
+        factory.setReadTimeout((int) Duration.ofSeconds(Math.max(5, readTimeoutSeconds)).toMillis());
         this.restClient = RestClient.builder()
                 .baseUrl(parcelServiceUrl)
                 .requestFactory(factory)

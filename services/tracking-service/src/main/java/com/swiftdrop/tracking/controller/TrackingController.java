@@ -37,7 +37,8 @@ public class TrackingController {
     public ResponseEntity<CustomerTrackingResponse> getCustomerTracking(
             @PathVariable("trackingNumber") String trackingNumber,
             @RequestHeader(value = "X-User-Id", required = false) String userId,
-            @RequestHeader(value = "X-User-Roles", required = false) String userRoles) {
+            @RequestHeader(value = "X-User-Roles", required = false) String userRoles,
+            @RequestHeader(value = org.springframework.http.HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
         org.springframework.security.core.Authentication auth =
                 org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
         String effectiveUserId = userId;
@@ -46,6 +47,6 @@ public class TrackingController {
             effectiveUserId = principal.getId() != null ? principal.getId().toString() : principal.getEmail();
             effectiveRoles = "ROLE_" + principal.getRole().toUpperCase(java.util.Locale.ROOT);
         }
-        return ResponseEntity.ok(trackingQueryService.getCustomerTracking(trackingNumber, effectiveUserId, effectiveRoles));
+        return ResponseEntity.ok(trackingQueryService.getCustomerTracking(trackingNumber, effectiveUserId, effectiveRoles, authorizationHeader));
     }
 }

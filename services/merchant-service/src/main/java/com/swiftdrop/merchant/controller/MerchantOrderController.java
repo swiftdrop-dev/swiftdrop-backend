@@ -39,7 +39,7 @@ public class MerchantOrderController {
             @Valid @RequestBody MerchantOrderCreateRequest request) {
 
         UUID currentUserId = SecurityUtils.getCurrentUserId().orElse(null);
-        Merchant merchant = merchantOrderService.resolveMerchant(xApiKey, authorization, currentUserId);
+        Merchant merchant = merchantOrderService.resolveMerchant(xApiKey, authorization, currentUserId, "orders:write", "parcels:create");
         MerchantOrderResponse response = merchantOrderService.createOrder(merchant, request, idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
@@ -51,7 +51,7 @@ public class MerchantOrderController {
             @Valid @RequestBody BulkMerchantOrderRequest request) {
 
         UUID currentUserId = SecurityUtils.getCurrentUserId().orElse(null);
-        Merchant merchant = merchantOrderService.resolveMerchant(xApiKey, authorization, currentUserId);
+        Merchant merchant = merchantOrderService.resolveMerchant(xApiKey, authorization, currentUserId, "orders:write", "parcels:create");
         BulkMerchantOrderResponse response = merchantOrderService.createBulkOrders(merchant, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
@@ -69,7 +69,7 @@ public class MerchantOrderController {
             @RequestParam(defaultValue = "20") int size) {
 
         UUID currentUserId = SecurityUtils.getCurrentUserId().orElse(null);
-        Merchant merchant = merchantOrderService.resolveMerchant(xApiKey, authorization, currentUserId);
+        Merchant merchant = merchantOrderService.resolveMerchant(xApiKey, authorization, currentUserId, "orders:read", "parcels:read");
 
         int sanitizedPage = Math.max(0, page);
         int sanitizedSize = Math.max(1, Math.min(100, size));
@@ -87,7 +87,7 @@ public class MerchantOrderController {
             @PathVariable String id) {
 
         UUID currentUserId = SecurityUtils.getCurrentUserId().orElse(null);
-        Merchant merchant = merchantOrderService.resolveMerchant(xApiKey, authorization, currentUserId);
+        Merchant merchant = merchantOrderService.resolveMerchant(xApiKey, authorization, currentUserId, "orders:read", "parcels:read");
         MerchantOrderResponse response = merchantOrderService.getOrder(merchant, id);
         return ResponseEntity.ok(response);
     }

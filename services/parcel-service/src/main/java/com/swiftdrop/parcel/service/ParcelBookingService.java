@@ -4,8 +4,11 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.parcel.client.PricingServiceClient;
 import com.swiftdrop.parcel.dto.request.CreateParcelBookingRequest;
+import com.swiftdrop.parcel.dto.response.ParcelFeedbackResponse;
 import com.swiftdrop.parcel.entity.Parcel;
 import com.swiftdrop.parcel.exception.InvalidRequestException;
+import com.swiftdrop.parcel.exception.ParcelNotFoundException;
+import com.swiftdrop.parcel.exception.ParcelStatusConflictException;
 import com.swiftdrop.parcel.event.ParcelBookedApplicationEvent;
 import com.swiftdrop.parcel.event.ParcelCreatedEvent;
 import com.swiftdrop.parcel.repository.ParcelRepository;
@@ -63,7 +66,7 @@ public class ParcelBookingService {
         parcel.setPickupAddress(request.pickupAddress());
         parcel.setWeightKg(request.weightKg());
         parcel.setParcelSize(request.parcelSize() != null ? request.parcelSize() : "STANDARD");
-        parcel.setDescription(request.description());
+        parcel.setDescription(buildDescription(request));
         parcel.setFragile(Boolean.TRUE.equals(request.fragile()));
         parcel.setTotalFee(authoritativeFee(request));
         parcel.setPaymentMethod(request.paymentMethod() != null ? request.paymentMethod() : "COD");
@@ -109,6 +112,104 @@ public class ParcelBookingService {
 
         log.info("Booked parcel [id={}, trackingNumber={}] and stored outbox event", saved.getId(), saved.getTrackingNumber());
         return saved;
+    }
+
+    @Transactional
+    public ParcelFeedbackResponse submitFeedback(String parcelIdOrTracking, String authenticatedCustomerId,
+                                                 int rating, String comment) {
+        if (rating < 1 || rating > 5) {
+            throw new InvalidRequestException("Rating must be between 1 and 5");
+        }
+        Parcel parcel = parcelRepository.findById(parcelIdOrTracking)
+                .or(() -> parcelRepository.findByTrackingNumber(parcelIdOrTracking))
+                .orElseThrow(() -> new ParcelNotFoundException(parcelIdOrTracking));
+
+        if (parcel.getSenderId() == null || !parcel.getSenderId().equalsIgnoreCase(authenticatedCustomerId)) {
+            throw new ParcelNotFoundException(parcelIdOrTracking);
+        }
+        if (!"delivered".equalsIgnoreCase(parcel.getStatus())) {
+            throw new ParcelStatusConflictException("Feedback can only be submitted for delivered parcels");
+        }
+
+        String cleanComment = blankToNull(comment);
+        Instant submittedAt = Instant.now();
+
+        java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("eventId", UUID.randomUUID().toString());
+        payload.put("eventType", "CUSTOMER_FEEDBACK_SUBMITTED");
+        payload.put("eventVersion", "1.0");
+        payload.put("occurredAt", submittedAt.toString());
+        payload.put("parcelId", parcel.getId());
+        payload.put("trackingNumber", parcel.getTrackingNumber());
+        payload.put("customerId", authenticatedCustomerId);
+        payload.put("rating", rating);
+        if (cleanComment != null) {
+            payload.put("comment", cleanComment);
+        }
+
+        try {
+            outboxEventService.saveEvent("PARCEL", parcel.getId(), "CUSTOMER_FEEDBACK_SUBMITTED",
+                    objectMapper.writeValueAsString(payload));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize CUSTOMER_FEEDBACK_SUBMITTED", e);
+        }
+
+        log.info("Recorded customer feedback [rating={}] for parcel [{}]", rating, parcel.getId());
+        return new ParcelFeedbackResponse(parcel.getId(), parcel.getTrackingNumber(), rating, cleanComment, submittedAt);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<ParcelFeedbackResponse> getFeedback(
+            String parcelIdOrTracking, String authenticatedCustomerId, boolean allowPrivilegedRead) {
+        Parcel parcel = parcelRepository.findById(parcelIdOrTracking)
+                .or(() -> parcelRepository.findByTrackingNumber(parcelIdOrTracking))
+                .orElseThrow(() -> new ParcelNotFoundException(parcelIdOrTracking));
+
+        if (!allowPrivilegedRead
+                && (parcel.getSenderId() == null || !parcel.getSenderId().equalsIgnoreCase(authenticatedCustomerId))) {
+            throw new ParcelNotFoundException(parcelIdOrTracking);
+        }
+
+        return outboxEventService.findEventsForAggregate(parcel.getId()).stream()
+                .filter(e -> "CUSTOMER_FEEDBACK_SUBMITTED".equals(e.getEventType()))
+                .max(java.util.Comparator.comparing(
+                        com.swiftdrop.parcel.entity.OutboxEvent::getCreatedAt,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .map(event -> parseFeedbackEvent(parcel, event));
+    }
+
+    private ParcelFeedbackResponse parseFeedbackEvent(Parcel parcel, com.swiftdrop.parcel.entity.OutboxEvent event) {
+        try {
+            com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(event.getPayload());
+            int rating = node.path("rating").asInt(0);
+            String comment = node.hasNonNull("comment") ? node.get("comment").asText() : null;
+            Instant submittedAt = node.hasNonNull("occurredAt")
+                    ? Instant.parse(node.get("occurredAt").asText())
+                    : event.getCreatedAt();
+            return new ParcelFeedbackResponse(parcel.getId(), parcel.getTrackingNumber(), rating, comment, submittedAt);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to deserialize CUSTOMER_FEEDBACK_SUBMITTED", e);
+        }
+    }
+
+    private String buildDescription(CreateParcelBookingRequest request) {
+        String base = blankToNull(request.description());
+        String instructions = blankToNull(request.specialInstructions());
+        BigDecimal declaredValue = request.declaredValue();
+
+        StringBuilder sb = new StringBuilder();
+        if (base != null) {
+            sb.append(base);
+        }
+        if (declaredValue != null && declaredValue.compareTo(BigDecimal.ZERO) > 0) {
+            if (!sb.isEmpty()) sb.append(" | ");
+            sb.append("Declared Value: LKR ").append(declaredValue.stripTrailingZeros().toPlainString());
+        }
+        if (instructions != null) {
+            if (!sb.isEmpty()) sb.append(" | ");
+            sb.append("Instructions: ").append(instructions);
+        }
+        return sb.isEmpty() ? null : sb.toString();
     }
 
     private BigDecimal authoritativeFee(CreateParcelBookingRequest request) {

@@ -2,8 +2,10 @@ package com.swiftdrop.merchant.event.consumer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.merchant.entity.Merchant;
+import com.swiftdrop.merchant.entity.MerchantOrder;
 import com.swiftdrop.merchant.entity.WebhookDelivery;
 import com.swiftdrop.merchant.entity.WebhookEndpoint;
+import com.swiftdrop.merchant.repository.MerchantOrderRepository;
 import com.swiftdrop.merchant.repository.MerchantRepository;
 import com.swiftdrop.merchant.repository.WebhookDeliveryRepository;
 import com.swiftdrop.merchant.repository.WebhookEndpointRepository;
@@ -22,7 +24,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -34,6 +39,9 @@ class MerchantWebhookEventConsumerTest {
 
     @Mock
     private MerchantRepository merchantRepository;
+
+    @Mock
+    private MerchantOrderRepository merchantOrderRepository;
 
     @Mock
     private WebhookEndpointRepository endpointRepository;
@@ -231,5 +239,129 @@ class MerchantWebhookEventConsumerTest {
                 "merchantId", merchantId.toString()
         );
         assertThrows(AmqpRejectAndDontRequeueException.class, () -> consumer.handleLifecycleEvent(messageMissingTracking));
+    }
+
+    @Test
+    void shouldSyncMerchantOrderStatusEvenWithoutActiveWebhookEndpoints() {
+        MerchantOrder order = new MerchantOrder();
+        order.setId(UUID.randomUUID());
+        order.setMerchant(merchant);
+        order.setParcelId("prc_sync_1");
+        order.setTrackingNumber("SWF-2026-SYNC01");
+        order.setStatus("CREATED");
+
+        when(merchantRepository.findByUserId(merchantUserId)).thenReturn(Optional.of(merchant));
+        when(merchantOrderRepository.findByMerchantIdAndParcelId(merchantId, "prc_sync_1")).thenReturn(Optional.of(order));
+        when(endpointRepository.findByMerchantIdAndIsActiveTrueAndDeletedAtIsNull(merchantId)).thenReturn(List.of());
+
+        Map<String, Object> message = Map.of(
+                "eventId", "evt-picked-up-1",
+                "eventType", "PARCEL_PICKED_UP",
+                "parcelId", "prc_sync_1",
+                "trackingNumber", "SWF-2026-SYNC01",
+                "senderId", merchantUserId.toString(),
+                "status", "picked_up"
+        );
+
+        consumer.handleLifecycleEvent(message);
+
+        assertEquals("PICKED_UP", order.getStatus());
+        verify(merchantOrderRepository).save(order);
+        verify(deliveryRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void shouldResolveMerchantAndSyncOrderOnCourierAcceptedWithoutSenderId() {
+        MerchantOrder order = new MerchantOrder();
+        order.setId(UUID.randomUUID());
+        order.setMerchant(merchant);
+        order.setParcelId("prc_real_123");
+        order.setTrackingNumber("SWF-2026-ACC001");
+        order.setStatus("CREATED");
+
+        String dispatchUuid = UUID.randomUUID().toString();
+        when(merchantOrderRepository.findFirstByParcelId(dispatchUuid)).thenReturn(Optional.empty());
+        when(merchantOrderRepository.findFirstByTrackingNumber("SWF-2026-ACC001")).thenReturn(Optional.of(order));
+        when(merchantOrderRepository.findByMerchantIdAndParcelId(merchantId, dispatchUuid)).thenReturn(Optional.empty());
+        when(merchantOrderRepository.findByMerchantIdAndTrackingNumber(merchantId, "SWF-2026-ACC001")).thenReturn(Optional.of(order));
+        when(endpointRepository.findByMerchantIdAndIsActiveTrueAndDeletedAtIsNull(merchantId)).thenReturn(List.of());
+
+        Map<String, Object> message = Map.of(
+                "eventId", "evt-acc-1",
+                "eventType", "COURIER_ACCEPTED",
+                "parcelId", dispatchUuid,
+                "trackingNumber", "SWF-2026-ACC001",
+                "status", "ASSIGNED"
+        );
+
+        consumer.handleLifecycleEvent(message);
+
+        assertEquals("ASSIGNED", order.getStatus());
+        verify(merchantOrderRepository).save(order);
+    }
+
+    @Test
+    void shouldNotRegressTerminalOrOutOfOrderStatuses() {
+        MerchantOrder deliveredOrder = new MerchantOrder();
+        deliveredOrder.setId(UUID.randomUUID());
+        deliveredOrder.setMerchant(merchant);
+        deliveredOrder.setParcelId("prc_done_1");
+        deliveredOrder.setTrackingNumber("SWF-2026-DONE01");
+        deliveredOrder.setStatus("DELIVERED");
+
+        when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(merchant));
+        when(merchantOrderRepository.findByMerchantIdAndParcelId(merchantId, "prc_done_1")).thenReturn(Optional.of(deliveredOrder));
+        when(endpointRepository.findByMerchantIdAndIsActiveTrueAndDeletedAtIsNull(merchantId)).thenReturn(List.of());
+
+        Map<String, Object> lateAssignedEvent = Map.of(
+                "eventId", "evt-late-1",
+                "eventType", "PARCEL_ASSIGNED",
+                "parcelId", "prc_done_1",
+                "trackingNumber", "SWF-2026-DONE01",
+                "merchantId", merchantId.toString(),
+                "status", "assigned"
+        );
+
+        consumer.handleLifecycleEvent(lateAssignedEvent);
+
+        assertEquals("DELIVERED", deliveredOrder.getStatus());
+        verify(merchantOrderRepository, never()).save(any());
+
+        assertFalse(MerchantWebhookEventConsumer.shouldTransitionOrderStatus("DELIVERED", "OUT_FOR_DELIVERY"));
+        assertFalse(MerchantWebhookEventConsumer.shouldTransitionOrderStatus("CANCELLED", "ASSIGNED"));
+        assertFalse(MerchantWebhookEventConsumer.shouldTransitionOrderStatus("RETURNED", "IN_TRANSIT"));
+        assertFalse(MerchantWebhookEventConsumer.shouldTransitionOrderStatus("OUT_FOR_DELIVERY", "PICKED_UP"));
+        assertFalse(MerchantWebhookEventConsumer.shouldTransitionOrderStatus("PICKED_UP", "PICKED_UP"));
+        assertTrue(MerchantWebhookEventConsumer.shouldTransitionOrderStatus("OUT_FOR_DELIVERY", "FAILED"));
+        assertTrue(MerchantWebhookEventConsumer.shouldTransitionOrderStatus("FAILED", "OUT_FOR_DELIVERY"));
+        assertTrue(MerchantWebhookEventConsumer.shouldTransitionOrderStatus("OUT_FOR_DELIVERY", "DELIVERED"));
+    }
+
+    @Test
+    void shouldSyncCancelledOrderStatusWithoutWebhookDispatch() {
+        MerchantOrder order = new MerchantOrder();
+        order.setId(UUID.randomUUID());
+        order.setMerchant(merchant);
+        order.setParcelId("prc_can_1");
+        order.setTrackingNumber("SWF-2026-CAN01");
+        order.setStatus("ASSIGNED");
+
+        when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(merchant));
+        when(merchantOrderRepository.findByMerchantIdAndParcelId(merchantId, "prc_can_1")).thenReturn(Optional.of(order));
+
+        Map<String, Object> message = Map.of(
+                "eventId", "evt-cancel-1",
+                "eventType", "PARCEL_CANCELLED",
+                "parcelId", "prc_can_1",
+                "trackingNumber", "SWF-2026-CAN01",
+                "merchantId", merchantId.toString(),
+                "status", "cancelled"
+        );
+
+        consumer.handleLifecycleEvent(message);
+
+        assertEquals("CANCELLED", order.getStatus());
+        verify(merchantOrderRepository).save(order);
+        verify(deliveryRepository, never()).saveAndFlush(any());
     }
 }

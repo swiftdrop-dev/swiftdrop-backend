@@ -62,6 +62,7 @@ public class MerchantAdminController {
         MerchantResponse response = adminService.approveMerchant(
                 id,
                 request != null ? request.getPricingTier() : null,
+                request != null ? request.getNotes() : null,
                 adminId
         );
         return ResponseEntity.ok(ApiResponse.success("Merchant approved successfully", response));

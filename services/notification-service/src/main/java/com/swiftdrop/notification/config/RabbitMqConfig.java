@@ -61,13 +61,6 @@ public class RabbitMqConfig {
     }
 
     @Bean
-    public Binding courierAcceptedEventsBinding() {
-        return BindingBuilder.bind(notificationQueue())
-                .to(mainExchange())
-                .with("courier.accepted");
-    }
-
-    @Bean
     public MessageConverter jsonMessageConverter() {
         return new Jackson2JsonMessageConverter();
     }

@@ -178,7 +178,8 @@ public class TrackingLifecycleEventConsumer {
             return normalizeStatus(explicitStatus);
         }
         String upperType = eventType != null ? eventType.toUpperCase() : "";
-        if (upperType.contains("CREATED") || upperType.contains("BOOKING")) return "pending";
+        if (upperType.contains("CREATED") || upperType.contains("BOOKING")
+                || upperType.contains("OFFERED") || upperType.contains("PENDING_ACCEPTANCE")) return "pending";
         if (upperType.contains("ASSIGNED") || upperType.contains("ACCEPTED")) return "assigned";
         if (upperType.contains("PICKED_UP") || upperType.contains("PICKEDUP")) return "picked_up";
         if (upperType.contains("OUT_FOR_DELIVERY")) return "out_for_delivery";
@@ -192,8 +193,8 @@ public class TrackingLifecycleEventConsumer {
 
     private String normalizeStatus(String status) {
         String s = status.toLowerCase();
-        if (s.equals("created") || s.equals("pending_dispatch")) return "pending";
-        if (s.equals("assigned_pending_acceptance") || s.equals("accepted")) return "assigned";
+        if (s.equals("created") || s.equals("pending_dispatch") || s.equals("assigned_pending_acceptance")) return "pending";
+        if (s.equals("accepted")) return "assigned";
         return s;
     }
 

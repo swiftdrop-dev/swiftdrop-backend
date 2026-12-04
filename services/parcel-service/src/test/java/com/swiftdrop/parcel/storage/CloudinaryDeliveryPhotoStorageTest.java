@@ -139,6 +139,71 @@ class CloudinaryDeliveryPhotoStorageTest {
         assertFalse(exception.toString().contains(API_SECRET));
     }
 
+    @Test
+    void readByAssetIdResolvesAuthenticatedAssetAndReturnsRawBytes() throws Exception {
+        Cloudinary client = mock(Cloudinary.class);
+        Api api = mock(Api.class);
+        ApiResponse response = mock(ApiResponse.class);
+        when(client.api()).thenReturn(api);
+        when(api.resourceByAssetID(eq("immutable-asset-id"), any(Map.class))).thenReturn(response);
+        when(response.get("public_id")).thenReturn("swiftdrop/parcel-delivery-proof/opaque-id");
+        when(response.get("format")).thenReturn("jpg");
+        when(response.get("resource_type")).thenReturn("image");
+        when(response.get("type")).thenReturn("authenticated");
+        when(client.privateDownload(eq("swiftdrop/parcel-delivery-proof/opaque-id"), eq("jpg"), any(Map.class)))
+                .thenReturn("https://api.cloudinary.com/v1_1/private-cloud-name/image/download?signature=secret");
+
+        byte[] expectedBytes = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01};
+        CloudinaryDeliveryPhotoStorage storage = new CloudinaryDeliveryPhotoStorage(
+                configuredProperties(), () -> client, url -> java.util.Optional.of(expectedBytes));
+
+        java.util.Optional<byte[]> result = storage.readByAssetId("immutable-asset-id");
+        org.junit.jupiter.api.Assertions.assertTrue(result.isPresent());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(expectedBytes, result.get());
+        verify(client).privateDownload(
+                eq("swiftdrop/parcel-delivery-proof/opaque-id"),
+                eq("jpg"),
+                org.mockito.ArgumentMatchers.argThat(opts ->
+                        "image".equals(opts.get("resource_type"))
+                                && "authenticated".equals(opts.get("type"))));
+    }
+
+    @Test
+    void readByAssetIdReturnsEmptyWhenAssetIsMissingInCloudinary() throws Exception {
+        Cloudinary client = mock(Cloudinary.class);
+        Api api = mock(Api.class);
+        when(client.api()).thenReturn(api);
+        when(api.resourceByAssetID(eq("missing-asset-id"), any(Map.class)))
+                .thenThrow(new com.cloudinary.api.exceptions.NotFound("Resource not found"));
+
+        CloudinaryDeliveryPhotoStorage storage = new CloudinaryDeliveryPhotoStorage(
+                configuredProperties(), () -> client, url -> {
+                    throw new AssertionError("Should not download missing asset");
+                });
+
+        org.junit.jupiter.api.Assertions.assertTrue(storage.readByAssetId("missing-asset-id").isEmpty());
+    }
+
+    @Test
+    void readByAssetIdRejectsBlankReferenceAndSanitizesProviderFailures() throws Exception {
+        Cloudinary client = mock(Cloudinary.class);
+        Api api = mock(Api.class);
+        when(client.api()).thenReturn(api);
+        when(api.resourceByAssetID(eq("broken-asset-id"), any(Map.class)))
+                .thenThrow(new RuntimeException("failed with " + API_SECRET));
+
+        CloudinaryDeliveryPhotoStorage storage = new CloudinaryDeliveryPhotoStorage(
+                configuredProperties(), () -> client, url -> java.util.Optional.empty());
+
+        assertThrows(IllegalArgumentException.class, () -> storage.readByAssetId("   "));
+
+        CloudinaryStorageException exception = assertThrows(CloudinaryStorageException.class,
+                () -> storage.readByAssetId("broken-asset-id"));
+        assertEquals("Cloudinary asset retrieval failed", exception.getMessage());
+        assertEquals(null, exception.getCause());
+        assertFalse(exception.toString().contains(API_SECRET));
+    }
+
     private CloudinaryDeliveryPhotoStorage storage(Cloudinary client) {
         Supplier<Cloudinary> provider = () -> client;
         return new CloudinaryDeliveryPhotoStorage(configuredProperties(), provider);

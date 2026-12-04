@@ -14,6 +14,8 @@ import java.util.UUID;
 
 public interface ParcelDeliveryPhotoProofRepository extends JpaRepository<ParcelDeliveryPhotoProof, UUID> {
 
+    Optional<ParcelDeliveryPhotoProof> findByIdAndParcelId(UUID id, String parcelId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select proof from ParcelDeliveryPhotoProof proof "
             + "where proof.id = :proofId and proof.assignmentId = :assignmentId")
