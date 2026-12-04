@@ -8,7 +8,7 @@ import com.swiftdrop.tracking.dto.response.TrackingTimelineItemDto;
 
 public final class PublicLocationRedactor {
 
-    // "18 Temple Road", "No 18 Temple Road", "No. 18/2A Temple Road"
+    
     private static final Pattern STARTS_WITH_HOUSE_NUMBER =
             Pattern.compile("(?i)^\\s*(?:no\\.?\\s*)?\\d+[a-z0-9/-]*\\b.*");
 

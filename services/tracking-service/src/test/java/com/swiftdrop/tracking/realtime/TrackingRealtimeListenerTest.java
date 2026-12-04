@@ -44,15 +44,23 @@ class TrackingRealtimeListenerTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void statusReachesEveryStreamOfTheParcel() {
+    void statusReachesEveryStreamButPublicStreamsOnlySeeTheArea() {
         TrackingStatusMessage status = new TrackingStatusMessage("TRK-1", "out_for_delivery", AT,
-                new TrackingTimelineItemDto("out_for_delivery", "Out for delivery", "On the way", AT, "Colombo"));
+                new TrackingTimelineItemDto("out_for_delivery", "Out for delivery", "On the way", AT,
+                        "No 18, Temple Road, Colombo 03"));
+        TrackingStatusMessage publicStatus = new TrackingStatusMessage("TRK-1", "out_for_delivery", AT,
+                new TrackingTimelineItemDto("out_for_delivery", "Out for delivery", "On the way", AT, "Colombo 03"));
 
         listener.onStatus((TrackingStatusMessage) roundTrip(status));
 
-        ArgumentCaptor<Predicate<SseHub.Audience>> audience = ArgumentCaptor.forClass(Predicate.class);
-        verify(hub).publish(eq("TRK-1"), audience.capture(), eq("status"), eq(status));
-        assertThat(audience.getValue().test(SseHub.Audience.PUBLIC)).isTrue();
+        ArgumentCaptor<Predicate<SseHub.Audience>> ownerAudience = ArgumentCaptor.forClass(Predicate.class);
+        ArgumentCaptor<Predicate<SseHub.Audience>> publicAudience = ArgumentCaptor.forClass(Predicate.class);
+        verify(hub).publish(eq("TRK-1"), ownerAudience.capture(), eq("status"), eq(status));
+        verify(hub).publish(eq("TRK-1"), publicAudience.capture(), eq("status"), eq(publicStatus));
+        assertThat(ownerAudience.getValue().test(SseHub.Audience.OWNER)).isTrue();
+        assertThat(ownerAudience.getValue().test(SseHub.Audience.PUBLIC)).isFalse();
+        assertThat(publicAudience.getValue().test(SseHub.Audience.PUBLIC)).isTrue();
+        assertThat(publicAudience.getValue().test(SseHub.Audience.OWNER)).isFalse();
     }
 
     private Object roundTrip(Object payload) {
