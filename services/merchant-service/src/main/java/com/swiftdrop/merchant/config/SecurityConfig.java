@@ -45,7 +45,7 @@ public class SecurityConfig {
                         // Account creation can be submitted by authenticated customer or merchant accounts.
                         .requestMatchers(HttpMethod.POST, "/api/v1/merchants/onboarding/register")
                         .hasAnyRole("CUSTOMER", "MERCHANT")
-                        .requestMatchers("/api/v1/merchants/onboarding/me").hasRole("MERCHANT")
+                        .requestMatchers("/api/v1/merchants/onboarding/me").hasAnyRole("CUSTOMER", "MERCHANT")
                         .requestMatchers("/api/v1/merchants/onboarding/**").hasAnyRole("MERCHANT", "ADMIN")
                         .requestMatchers("/api/v1/merchants/*/credentials", "/api/v1/merchants/*/credentials/**").hasAnyRole("MERCHANT", "ADMIN")
                         .requestMatchers("/api/v1/merchants/*/webhooks", "/api/v1/merchants/*/webhooks/**").hasAnyRole("MERCHANT", "ADMIN")

@@ -75,7 +75,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/**", "/error", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/api/v1/couriers/me", "/api/v1/couriers/me/**").hasAnyRole("COURIER", "ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/couriers/summary").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/couriers/summary").hasAnyRole("DISPATCHER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/couriers").hasAnyRole("DISPATCHER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/couriers/*").hasAnyRole("DISPATCHER", "ADMIN", "DISPATCH_SERVICE")
                         .anyRequest().authenticated()
