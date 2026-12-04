@@ -137,7 +137,7 @@ jobs:
         env:
           PARAMETER: ${{ vars.HELM_VALUES_PARAMETER }}
         run: |
-          aws ssm get-parameter --name "$PARAMETER" --query Parameter.Value --output text \
+          aws ssm get-parameter --name "$PARAMETER" --with-decryption --query Parameter.Value --output text \
             > "$CHART/values-generated.yaml"
           curl -fsSL --proto '=https' --tlsv1.2 -o "$CHART/files/rds-ca-bundle.pem" \
             https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem

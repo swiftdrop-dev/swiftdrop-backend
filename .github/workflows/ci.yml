@@ -106,6 +106,12 @@ jobs:
           distribution: temurin
           cache: maven
           cache-dependency-path: ${{ matrix.service.path }}/pom.xml
+      # The Maven wrapper downloads Maven itself on every fresh runner; cache it to avoid flaky
+      # downloads from Maven Central.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: mvnw-${{ runner.os }}-${{ hashFiles(format('{0}/.mvn/wrapper/maven-wrapper.properties', matrix.service.path)) }}
 
       # Dispatch migration tests start a private cluster with initdb. They do not use Neon.
       - name: Install PostgreSQL for dispatch migration tests
