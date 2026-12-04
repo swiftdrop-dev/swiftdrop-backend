@@ -149,6 +149,74 @@ class AuthSecurityIntegrationTest {
                 .andExpect(jsonPath("$.token").isNotEmpty());
     }
 
+    private static String signup(String email, String role) {
+        String roleField = role == null ? "" : ",\"role\":\"" + role + "\"";
+        return "{\"name\":\"New User\",\"email\":\"" + email + "\",\"password\":\"Pass123!\",\"phone\":\"0771234567\"" + roleField + "}";
+    }
+
+    @Test
+    @DisplayName("Signup: no role defaults to customer")
+    void signupWithoutRoleIsCustomer() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signup("norole@swiftdrop.lk", null)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("customer"))
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.pendingApproval").value(false));
+    }
+
+    @Test
+    @DisplayName("Signup: merchant is active immediately")
+    void signupAsMerchantIsActive() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signup("shop@swiftdrop.lk", "MERCHANT")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("merchant"))
+                .andExpect(jsonPath("$.token").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("Signup: admin can never be self-assigned")
+    void signupAsAdminIsRejected() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signup("sneaky@swiftdrop.lk", "admin")))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signup("sneaky2@swiftdrop.lk", "superuser")))
+                .andExpect(status().isBadRequest());
+        org.assertj.core.api.Assertions.assertThat(userRepository.findByEmail("sneaky@swiftdrop.lk")).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(userRepository.findByEmail("sneaky2@swiftdrop.lk")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Signup: courier/dispatcher get no token and cannot log in until an admin activates them")
+    void signupAsDispatcherNeedsApproval() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signup("newdisp@swiftdrop.lk", "dispatcher")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("dispatcher"))
+                .andExpect(jsonPath("$.pendingApproval").value(true))
+                .andExpect(jsonPath("$.token").value(nullValue()));
+
+        String login = "{\"email\":\"newdisp@swiftdrop.lk\",\"password\":\"Pass123!\"}";
+        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(login))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message", containsString("approved by an admin")));
+
+        User pending = userRepository.findByEmail("newdisp@swiftdrop.lk").orElseThrow();
+        pending.setActive(true);
+        userRepository.save(pending);
+
+        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(login))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty());
+    }
+
     @Test
     @DisplayName("Direct Access Condition 7c: Public actuator health is accessible without JWT")
     void publicHealthAccessibleWithoutJwt() throws Exception {
