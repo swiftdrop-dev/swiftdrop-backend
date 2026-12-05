@@ -1,7 +1,10 @@
 import { expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { BASE_URL, RUN_ID } from './env';
+import { LOCAL } from './local';
 import type { Actor } from './actors';
 
 export const UI_DIR = join('artifacts', RUN_ID, 'ui');
@@ -14,28 +17,46 @@ export const MOCK_MARKERS = [/sample data/i, /development preview/i, /integratio
 /** Requests cancelled by navigation or by closing a live stream are not failures. */
 const benign = (url: string, err: string) => /net::ERR_ABORTED|NS_BINDING_ABORTED|cancelled/i.test(err) || /\/stream(\?|$)/.test(url);
 
-export type RolePage = { page: Page; context: BrowserContext; problems: string[]; close: () => Promise<void> };
+export type RolePage = { page: Page; context: BrowserContext; problems: string[]; notes: string[]; close: () => Promise<void> };
+
+/**
+ * Local stack only: Docker Desktop's port forwarding keeps a closed browser stream open on the container side until
+ * its 30-minute timeout (checked from inside the Docker network: there notification-service frees it within 40 s).
+ * The single seed admin, signed in by several runs, then hits the 5-streams-per-user cap. Such 429s on a live
+ * stream are recorded as environment notes, not failures; the client backs off and reconnects.
+ */
+const LOCAL_STREAM_CAP = /(http 429: GET |status of 429\b.*)\/api\/v1\/(notifications|tracking\/[^ \]]+)\/stream\b/;
 
 /** One browser context per role, traced; console errors, page errors, failed requests and 4xx/5xx API calls are collected. */
 export async function rolePage(browser: Browser, name: string, opts: { allow?: RegExp[]; context?: BrowserContextOptions } = {}): Promise<RolePage> {
   const context = await browser.newContext({ baseURL: BASE_URL, viewport: { width: 1366, height: 900 }, ...opts.context });
   await context.tracing.start({ screenshots: true, snapshots: true, title: name });
   const page = await context.newPage();
-  const problems: string[] = [];
+  const problems: string[] = [], notes: string[] = [];
   const allowed = (s: string) => (opts.allow ?? []).some((r) => r.test(s));
-  const push = (s: string) => { if (!allowed(s)) problems.push(`${page.url().replace(BASE_URL, '')} :: ${s}`.slice(0, 300)); };
+  const push = (s: string) => {
+    if (allowed(s)) return;
+    const line = `${page.url().replace(BASE_URL, '')} :: ${s}`.slice(0, 300);
+    (LOCAL && LOCAL_STREAM_CAP.test(s) ? notes : problems).push(line);
+  };
   page.on('console', (m) => { if (m.type() === 'error') push(`console: ${m.text()}${/Failed to load resource/.test(m.text()) ? ` [${m.location().url.replace(BASE_URL, '')}]` : ''}`); });
   page.on('pageerror', (e) => push(`pageerror: ${e.message}`));
   page.on('requestfailed', (r) => { const err = r.failure()?.errorText ?? ''; if (!benign(r.url(), err)) push(`requestfailed: ${r.method()} ${r.url().replace(BASE_URL, '')} ${err}`); });
   page.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(BASE_URL)) push(`http ${r.status()}: ${r.request().method()} ${r.url().replace(BASE_URL, '')}`); });
   return {
-    page, context, problems,
-    close: async () => { await context.tracing.stop({ path: join(UI_DIR, `${name}-trace.zip`) }); await context.close(); },
+    page, context, problems, notes,
+    close: async () => {
+      const trace = join(UI_DIR, `${name}-trace.zip`);
+      await context.tracing.stop({ path: trace });
+      await context.close();
+      // Traces hold raw request/response bodies: strip JWTs, API keys and webhook secrets before anyone opens them.
+      execFileSync('python3', ['-I', fileURLToPath(new URL('../scripts/redact-trace.py', import.meta.url)), trace], { stdio: 'ignore' });
+    },
   };
 }
 
 export async function shot(page: Page, name: string) {
-  await page.screenshot({ path: join(UI_DIR, `${name}.png`), fullPage: true });
+  await page.screenshot({ path: join(UI_DIR, `${name}.png`), fullPage: true, timeout: 45_000 });
 }
 
 /** Signs in through the real login form and waits to leave /login. */
@@ -145,4 +166,12 @@ export async function timelineState(page: Page) {
     done: (await page.locator('.timeline-item', { has: page.locator('.timeline-icon.done') }).locator('.timeline-title').allInnerTexts()),
     steps: await page.locator('.timeline-title').allInnerTexts(),
   };
+}
+
+/** In-app navigation like a user: sidebar link when there is one (keeps the single live stream), else a page load. */
+export async function navTo(page: Page, path: string) {
+  if (new URL(page.url()).pathname === path) { await page.reload(); return; }
+  const link = page.locator(`aside a[href="${path}"], nav a[href="${path}"]`).first();
+  if (await link.count()) await link.click(); else await page.goto(path);
+  await expect(page).toHaveURL(new RegExp(`${path.replace(/\//g, '\\/')}(\\?|$)`));
 }

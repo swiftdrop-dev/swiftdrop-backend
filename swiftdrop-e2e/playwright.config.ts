@@ -4,6 +4,10 @@ import { BASE_URL, RUN_ID } from './src/env';
 export default defineConfig({
   testDir: './tests',
   outputDir: `artifacts/${RUN_ID}/test-output`,
+  // Redacts secrets in every trace written by this run (see scripts/redact-trace.py).
+  globalTeardown: './src/teardown.ts',
+  // Each UI test runs 2-3 browsers next to 13 containers; more workers ran a 15 GB host out of memory (Docker's VM was killed).
+  workers: Number(process.env.E2E_WORKERS ?? 3),
   reporter: [['list'], ['html', { outputFolder: `artifacts/${RUN_ID}/report`, open: 'never' }]],
   timeout: 60_000,
   retries: 0,
