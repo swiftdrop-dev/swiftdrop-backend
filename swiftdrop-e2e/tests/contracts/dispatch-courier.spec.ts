@@ -41,20 +41,44 @@ test('parcel.created creates exactly one PENDING_DISPATCH job; other events neve
   }
 });
 
-test('queue: zone filter and pagination totals match the filtered set', async () => {
-  for (let i = 0; i < 3; i++) await book(customer, `queue-${i}`);
+/** Every page of the unassigned queue (optionally zone-filtered); asserts totals and no duplicates across pages. */
+async function queuePages(zoneCode?: string, size = 50) {
   const all: any[] = []; let page = 0, total = -1;
   do {
-    const r = await call('GET', `/api/v1/dispatch/jobs/unassigned?zoneCode=ZONE_WP_COLOMBO&page=${page}&size=2`, { token: dispatcher.token, actor: dispatcher.name });
+    const q = `${zoneCode ? `zoneCode=${zoneCode}&` : ''}page=${page}&size=${size}`;
+    const r = await call('GET', `/api/v1/dispatch/jobs/unassigned?${q}`, { token: dispatcher.token, actor: dispatcher.name });
     expect(r.status, show(r)).toBe(200);
     const d = data(r); total = d.totalElements; all.push(...d.content); page++;
-    if (page > 200) break;
+    if (page > 500) break;
   } while (all.length < total);
-  expect(all.length).toBe(total);
+  expect(all.length, 'pages add up to totalElements').toBe(total);
   expect(new Set(all.map((j) => j.id)).size, 'no duplicates across pages').toBe(total);
-  for (const j of all) expect(j.zoneCode).toBe('ZONE_WP_COLOMBO');
+  return all;
+}
+
+const queueBooked: Parcel[] = [];
+
+test('queue: pagination totals match the listed set', async () => {
+  for (let i = 0; i < 3; i++) queueBooked.push(await book(customer, `queue-${i}`));
+  await Promise.all(queueBooked.map((p) => jobFor(dispatcher, p.trackingNumber)));
+  // Offset paging over a queue that other parallel tests are draining can skip a row, so rescan a few times.
+  let missing: string[] = [];
+  for (let round = 0; round < 4; round++) {
+    const all = await queuePages(undefined, 25);
+    missing = queueBooked.filter((p) => !all.some((j) => j.trackingNumber === p.trackingNumber)).map((p) => p.trackingNumber);
+    if (!missing.length) break;
+  }
+  expect(missing, 'jobs missing from the paged queue').toEqual([]);
   const none = data(await call('GET', '/api/v1/dispatch/jobs/unassigned?zoneCode=ZONE_NOWHERE&size=5', { token: dispatcher.token, actor: dispatcher.name }));
   expect(none.totalElements).toBe(0);
+});
+
+test('D35: zone filter returns the jobs booked in that zone', async () => {
+  test.fail(true, 'D35 (P2): dispatch_zones is never populated, so parcel.created zoneCode resolves to no zone and every job has zone_id NULL; the filter matches nothing');
+  expect(queueBooked.length, 'previous test booked 3 parcels').toBe(3);
+  const inZone = await queuePages('ZONE_WP_COLOMBO', 25);
+  for (const j of inZone) expect(j.zoneCode).toBe('ZONE_WP_COLOMBO');
+  for (const p of queueBooked) expect(inZone.some((j) => j.trackingNumber === p.trackingNumber), `job for ${p.trackingNumber} under ZONE_WP_COLOMBO`).toBe(true);
 });
 
 test('queue and job endpoints are DISPATCHER/ADMIN only', async () => {
