@@ -6,6 +6,7 @@ import { onboardMerchant } from '../../src/fixtures';
 import { deliver, jobFor, readyCourier, status, until } from '../../src/lifecycle';
 import { startReceiver, signatureValid } from '../../src/webhook-receiver';
 import { Journey, describe, view } from '../../src/journey';
+import { LOCAL, queues, redeliverToQueue } from '../../src/local';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -112,14 +113,15 @@ test('journey 2: merchant onboarding -> API order -> delivery with signed webhoo
     return { actual: `code emailed to ${res.receipt.destinationMasked} (${res.mail.subject}); ${describe(v)}; PARCEL_DELIVERED x${hooksFor('PARCEL_DELIVERED').length}`, services: ['parcel', 'mailpit', 'tracking', 'merchant (webhook)'] };
   });
 
-  await J.step('merchant', 'dashboard shows the order and its status', 'order listed; status follows the parcel', async () => {
+  await J.step('merchant', 'dashboard shows the order and its status', 'order listed; status follows the parcel (DELIVERED) (D22)', async () => {
     const list = data(await call('GET', '/api/v1/merchants/orders?size=50', { token: merchant.token, actor: merchant.name }));
     const row = (list.content ?? list).find((o: any) => o.id === orderId);
     expect(row).toBeTruthy();
-    const one = data(await call('GET', `/api/v1/merchants/orders/${orderId}`, { headers: { 'X-API-Key': apiKey }, actor: 'merchant-api-key' }));
-    // The order's own status is never updated after booking (D22); its tracking number links to live tracking.
-    test.info().annotations.push({ type: 'D22', description: `order status list=${row.status} get=${one.status}, parcel=delivered` });
-    return { actual: `listed with ${tn}; order status shows ${one.status} while the parcel is delivered`, services: ['merchant'], defect: 'D22' };
+    const one = await until('order DELIVERED', async () => {
+      const o = data(await call('GET', `/api/v1/merchants/orders/${orderId}`, { headers: { 'X-API-Key': apiKey }, actor: 'merchant-api-key' }));
+      return o.status === 'DELIVERED' ? o : undefined;
+    });
+    return { actual: `listed with ${tn}; order status ${one.status}, as the parcel`, services: ['merchant'] };
   });
   await J.step('merchant', 'delivery log shows every webhook delivered', 'one SUCCESS delivery per event, none failed', async () => {
     const d = data(await call('GET', `/api/v1/merchants/${merchantId}/webhooks/deliveries?size=50`, { token: merchant.token, actor: merchant.name }));
@@ -141,8 +143,20 @@ test('journey 2: merchant onboarding -> API order -> delivery with signed webhoo
   });
 });
 
-test('D22: the merchant order status follows its parcel', async () => {
-  test.fail(true, 'D22 (P2): merchant-service sets the order status at booking and never updates it');
-  const one = data(await call('GET', `/api/v1/merchants/orders/${orderId}`, { headers: { 'X-API-Key': apiKey }, actor: 'merchant-api-key' }));
-  expect(String(one.status).toLowerCase()).toBe('delivered');
+test('D22: the merchant order status follows its parcel; redelivered and late events change nothing', async () => {
+  const get = async () => data(await call('GET', `/api/v1/merchants/orders/${orderId}`, { headers: { 'X-API-Key': apiKey }, actor: 'merchant-api-key' }));
+  expect((await get()).status).toBe('DELIVERED');
+  test.skip(!LOCAL, 'redelivery needs the local broker');
+  // The original parcel events, as the broker would redeliver them: in-transit (older) and delivered again.
+  const original = (type: string) => hooksFor(type)[0]?.body?.data;
+  const inTransit = original('PARCEL_IN_TRANSIT'), delivered = original('PARCEL_DELIVERED');
+  expect(inTransit?.eventId && delivered?.eventId, 'original events captured by the receiver').toBeTruthy();
+  const webhooksBefore = rx.hooks.filter((h) => h.body?.trackingNumber === tn).length;
+  await redeliverToQueue('merchant.webhook.queue', inTransit);
+  await redeliverToQueue('merchant.webhook.queue', delivered);
+  await until('merchant queue drained', async () => (queues()['merchant.webhook.queue']?.messages === 0 ? true : undefined), 30_000);
+  await new Promise((r) => setTimeout(r, 2000));
+  expect((await get()).status, 'still DELIVERED: the late in-transit and the repeated delivered event change nothing').toBe('DELIVERED');
+  expect(rx.hooks.filter((h) => h.body?.trackingNumber === tn).length, 'no webhook sent again').toBe(webhooksBefore);
+  expect(queues()['merchant.webhook.dlq']?.messages ?? 0, 'nothing dead-lettered').toBe(0);
 });

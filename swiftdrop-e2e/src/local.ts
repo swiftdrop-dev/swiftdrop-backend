@@ -69,3 +69,30 @@ export function localJwtSecret(): string | undefined {
   const line = readFileSync(file, 'utf8').split('\n').find((l) => l.startsWith('JWT_SECRET='));
   return line ? line.slice('JWT_SECRET='.length).trim() || undefined : undefined;
 }
+
+/** A value from the local stack's generated .env.local (never logged). Undefined off the local stack. */
+function localEnv(key: string): string | undefined {
+  if (!LOCAL) return undefined;
+  const file = fileURLToPath(new URL('../.env.local', import.meta.url));
+  if (!existsSync(file)) return undefined;
+  const line = readFileSync(file, 'utf8').split('\n').find((l) => l.startsWith(`${key}=`));
+  return line ? line.slice(key.length + 1).trim() || undefined : undefined;
+}
+
+/**
+ * Puts a message straight onto one queue of the LOCAL broker (default exchange, so no other service sees it),
+ * as a broker redelivery would. Used to prove a consumer is idempotent. Local stack only.
+ */
+export async function redeliverToQueue(queue: string, payload: unknown) {
+  if (!LOCAL) throw new Error('redeliverToQueue() is only available against the local stack');
+  const user = localEnv('RABBITMQ_USERNAME'), pass = localEnv('RABBITMQ_PASSWORD');
+  if (!user || !pass) throw new Error('RabbitMQ credentials not found in .env.local');
+  const port = process.env.E2E_RABBIT_MGMT_PORT ?? '15672';
+  const res = await fetch(`http://127.0.0.1:${port}/api/exchanges/%2F/amq.default/publish`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}` },
+    body: JSON.stringify({ properties: { content_type: 'application/json' }, routing_key: queue, payload: JSON.stringify(payload), payload_encoding: 'string' }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body.routed !== true) throw new Error(`redelivery to ${queue} not routed (HTTP ${res.status})`);
+}

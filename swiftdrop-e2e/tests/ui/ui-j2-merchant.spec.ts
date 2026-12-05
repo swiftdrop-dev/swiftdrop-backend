@@ -246,14 +246,16 @@ test('UI journey 2: merchant onboarding, approval, API key, webhook, order', asy
       return { actual: 'log lists the deliveries with success status', services: ['frontend', 'merchant'] };
     });
 
-    await j.step('merchant', 'Orders: open the order', 'status follows the parcel (Out for Delivery)', async () => {
+    await j.step('merchant', 'Orders: open the order', 'status follows the parcel (Out for Delivery) (D22)', async () => {
       await navTo(m.page, '/merchant/orders');
       await settle(m.page);
       const row = m.page.locator('tr', { hasText: tn });
       await expect(row).toBeVisible({ timeout: 15_000 });
+      // D22: the order status follows the parcel.
+      await expect(row).toContainText(/out.for.delivery/i);
       const txt = (await row.innerText()).replace(/\s+/g, ' ');
       await shot(m.page, 'ui-j2-09-orders');
-      return { actual: `row: ${txt.slice(0, 140)}`, services: ['frontend', 'merchant'], defect: /out.for.delivery/i.test(txt) ? undefined : 'D22' };
+      return { actual: `row: ${txt.slice(0, 140)}`, services: ['frontend', 'merchant'] };
     });
 
     await j.step('merchant', 'API Keys → Revoke the key generated in the browser', 'the old key is refused (401)', async () => {
@@ -278,9 +280,11 @@ test('UI journey 2: merchant onboarding, approval, API key, webhook, order', asy
       expect(signatureValid(hook, secret)).toBe(true);
       await navTo(m.page, '/merchant/orders');
       await settle(m.page);
-      const txt = (await m.page.locator('tr', { hasText: tn }).innerText()).replace(/\s+/g, ' ');
+      const row = m.page.locator('tr', { hasText: tn });
+      await expect(row, 'order row shows Delivered (D22)').toContainText(/delivered/i, { timeout: 15_000 });
+      const txt = (await row.innerText()).replace(/\s+/g, ' ');
       await shot(m.page, 'ui-j2-10-delivered');
-      return { actual: `PARCEL_DELIVERED signed; row: ${txt.slice(0, 120)}`, services: ['parcel', 'merchant', 'webhook receiver', 'frontend'], defect: /delivered/i.test(txt) ? undefined : 'D22' };
+      return { actual: `PARCEL_DELIVERED signed; row: ${txt.slice(0, 120)}`, services: ['parcel', 'merchant', 'webhook receiver', 'frontend'] };
     });
 
     await j.step('merchant + admin', 'no console errors, failed requests or sample data on any page visited', 'none', async () => {

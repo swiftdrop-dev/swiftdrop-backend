@@ -76,5 +76,6 @@ Flyway does not run at normal start-up (`SWIFTDROP_DB_MIGRATE` defaults to `fals
 
 - parcel-service `V9__parcel_contact_emails.sql`: nullable `recipient_email` and `sender_email` (additive).
 - dispatch-service `V3__job_zone_code.sql`: `zone_code` with a backfill and an index (D35).
+- merchant-service `V6__merchant_order_status_tracking.sql`: nullable `status_updated_at` and `last_status_event_id` on `merchant_orders` (D22). Additive.
 - merchant-service `V5__merchant_document_files.sql`: new table `merchant_document_files` (KYC files, up to 5 MB each, stored as `bytea`; D34). Additive. merchant-service will not start until it is applied (schema validation).
   The gateway and any ingress in front of merchant-service must accept request bodies of at least 6 MB on `POST /api/v1/merchants/onboarding/*/documents/file`.
