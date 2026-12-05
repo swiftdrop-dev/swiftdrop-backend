@@ -112,6 +112,14 @@ public class TrackingLifecycleEventConsumer {
             return;
         }
 
+        // D7: PENDING_DISPATCH is dispatch's queue state, not a parcel status. parcel.created already recorded
+        // "Booking Confirmed"; dispatch's job-created event (no occurredAt, published by a 5 s outbox poll) would
+        // add a second one, often after "Assigned".
+        if ("pending_dispatch".equalsIgnoreCase(String.valueOf(getString(payload, "status")).trim())) {
+            log.debug("Ignoring dispatch queue state PENDING_DISPATCH for tracking={}", trackingNumber);
+            return;
+        }
+
         String status = resolveStatus(eventType, payload);
         if (status == null) {
             log.info("Ignoring non-lifecycle or unrecognized event [eventType={}]", eventType);

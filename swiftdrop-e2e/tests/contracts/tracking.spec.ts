@@ -8,7 +8,6 @@ test('history is chronological, ends at the parcel status, and is the same for t
   const customer = await newUser('customer', 'track'), courier = await newUser('courier', 'track', admin);
   const p = await book(customer, 'track');
   await until('booking visible', async () => ((await call('GET', `/api/v1/tracking/public/${p.trackingNumber}`)).status === 200 || undefined));
-  await new Promise((r) => setTimeout(r, 4000)); // let the dispatch "job created" event land first (see P3 note on ordering)
   const { courierId } = await readyCourier(courier);
   await assignAndAccept(dispatcher, courier, courierId, p, customer);
   for (const s of ['picked_up', 'in_transit', 'out_for_delivery']) await status(courier, p.id, s);
@@ -18,8 +17,8 @@ test('history is chronological, ends at the parcel status, and is the same for t
   });
   const times = owner.timeline.map((e: any) => Date.parse(e.timestamp));
   expect(times, 'chronological').toEqual([...times].sort((a, b) => a - b));
-  const { seq, late } = statusSequence(owner.timeline);
-  if (late) test.info().annotations.push({ type: 'D7', description: 'late Booking Confirmed after assignment' });
+  const { seq, pendingCount } = statusSequence(owner.timeline);
+  expect(pendingCount, 'D7: Booking Confirmed exactly once, even when assigned within seconds of booking').toBe(1);
   expect(seq).toEqual(['pending', 'assigned', 'picked_up', 'in_transit', 'out_for_delivery']);
   const parcel = data(await call('GET', `/api/v1/parcels/${p.id}`, { token: customer.token, actor: customer.name }));
   expect(String(parcel.status).toLowerCase()).toBe(owner.currentStatus);

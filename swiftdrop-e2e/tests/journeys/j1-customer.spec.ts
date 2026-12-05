@@ -130,7 +130,8 @@ test('journey 1: register -> book -> dispatch -> deliver', async () => {
 
   await J.step('customer', 'see every status in history', 'pending, assigned, picked_up, in_transit, out_for_delivery in order', async () => {
     const t = data(await call('GET', `/api/v1/tracking/${p.trackingNumber}`, { token: customer.token, actor: customer.name }));
-    const { seq, raw, late } = statusSequence(t.timeline);
+    const { seq, raw, pendingCount } = statusSequence(t.timeline);
+    expect(pendingCount, 'D7: one Booking Confirmed').toBe(1);
     expect(seq).toEqual(['pending', 'assigned', 'picked_up', 'in_transit', 'out_for_delivery']);
     return { actual: `${seq.join(' > ')}${late ? ` (raw: ${raw.join(' > ')})` : ''}`, services: ['tracking'], defect: late ? 'D7' : undefined };
   });

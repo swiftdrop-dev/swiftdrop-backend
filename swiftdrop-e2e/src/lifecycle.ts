@@ -66,14 +66,13 @@ export const status = (c: Actor, parcelId: string, s: string, failureReason?: st
   call('PATCH', `/api/v1/parcels/${parcelId}/status`, { token: c.token, actor: c.name, body: { status: s, failureReason } });
 
 /**
- * Status sequence of a tracking timeline with consecutive repeats removed. A "pending" (Booking Confirmed) entry after
- * the first is the dispatch-job event arriving late when a courier is assigned within ~3 s of booking (D7, P3).
+ * Status sequence of a tracking timeline with consecutive repeats removed, plus how many "pending" (Booking
+ * Confirmed) entries it has. Since the D7 fix there must be exactly one, at the start.
  */
 export function statusSequence(timeline: { status: string }[]) {
-  const dedupe = (a: string[]) => a.filter((s, i) => s !== a[i - 1]);
-  const raw = dedupe(timeline.map((e) => e.status));
-  const late = raw.indexOf('pending', 1) > 0;
-  return { seq: dedupe(raw.filter((s, i) => s !== 'pending' || i === 0)), raw, late };
+  const raw = timeline.map((e) => e.status);
+  const seq = raw.filter((s, i) => s !== raw[i - 1]);
+  return { seq, raw, pendingCount: raw.filter((s) => s === 'pending').length };
 }
 
 /** Posts a location fix, waiting out tracking-service's per-courier rate limit (429 "retry in Ns") up to 3 times. */
