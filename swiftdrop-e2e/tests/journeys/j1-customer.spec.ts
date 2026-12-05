@@ -133,7 +133,7 @@ test('journey 1: register -> book -> dispatch -> deliver', async () => {
     const { seq, raw, pendingCount } = statusSequence(t.timeline);
     expect(pendingCount, 'D7: one Booking Confirmed').toBe(1);
     expect(seq).toEqual(['pending', 'assigned', 'picked_up', 'in_transit', 'out_for_delivery']);
-    return { actual: `${seq.join(' > ')}${late ? ` (raw: ${raw.join(' > ')})` : ''}`, services: ['tracking'], defect: late ? 'D7' : undefined };
+    return { actual: `${seq.join(' > ')} (${raw.length} events)`, services: ['tracking'] };
   });
   await J.step('customer', 'receive each status live on the open stream', 'a status event for each change', async () => {
     const got = trackStream.events.filter((e) => e.event === 'status').map((e) => e.data?.status ?? e.data?.currentStatus);
