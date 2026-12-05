@@ -93,6 +93,19 @@ public class MerchantOrderService {
      * The recipient's email is required on every new order: the delivery code is emailed there, and without it
      * the courier cannot complete the delivery. Idempotent replays of existing orders are not re-checked.
      */
+    /**
+     * D36/D20: every detail the parcel needs comes from the merchant. Missing fields are listed in one 400, and an
+     * address's district must be a Sri Lankan district (it decides the price and the dispatch zone).
+     */
+    private static void requireOrderDetails(MerchantOrderCreateRequest request) {
+        java.util.List<String> missing = request.missingRequiredFields();
+        if (!missing.isEmpty()) {
+            throw new IllegalArgumentException("Missing required order details: " + String.join(", ", missing));
+        }
+        ServiceZones.codeFor("pickupAddress", request.getEffectivePickupDistrict());
+        ServiceZones.codeFor("deliveryAddress", request.getEffectiveDeliveryDistrict());
+    }
+
     private static void requireRecipientEmail(MerchantOrderCreateRequest request) {
         if (request.getEffectiveRecipientEmail() == null) {
             throw new IllegalArgumentException("recipientEmail (or recipient.email) is required: the delivery code "
@@ -129,6 +142,7 @@ public class MerchantOrderService {
         }
 
         requireRecipientEmail(request);
+        requireOrderDetails(request);
         String senderId = merchant.getUserId() != null ? merchant.getUserId().toString() : merchant.getId().toString();
         ParcelServiceClient.BookParcelResult bookResult = parcelServiceClient.bookParcel(
                 senderId,
@@ -141,8 +155,8 @@ public class MerchantOrderService {
                 request.getEffectiveSize(),
                 request.getEffectiveFragile(),
                 request.getEffectivePaymentMethod(),
-                ServiceZones.codeFor(request.getEffectivePickupDistrict(), request.getEffectivePickupCity()),
-                ServiceZones.codeFor(request.getEffectiveDeliveryDistrict(), request.getEffectiveDeliveryCity()),
+                ServiceZones.codeFor("pickupAddress", request.getEffectivePickupDistrict()),
+                ServiceZones.codeFor("deliveryAddress", request.getEffectiveDeliveryDistrict()),
                 request.getEffectiveRecipientEmail()
         );
         // Parcel-service prices the booking with pricing-service; its fee is the authoritative one.

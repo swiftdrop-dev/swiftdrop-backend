@@ -65,11 +65,17 @@ class ParcelServiceClientTest {
     }
 
     @Test
-    void mapsDistrictsAndCitiesToPricingZones() {
-        assertThat(ServiceZones.codeFor("Gampaha", "Negombo")).isEqualTo("ZONE_WP_SUBURB");
-        assertThat(ServiceZones.codeFor(null, "Kandy")).isEqualTo("ZONE_CP_KANDY");
-        assertThat(ServiceZones.codeFor("Unknown", "Matara")).isEqualTo("ZONE_SP_GALLE");
-        assertThat(ServiceZones.codeFor("", "")).isEqualTo("ZONE_WP_COLOMBO");
+    void mapsDistrictsToPricingZonesAndRefusesUnknownOnes() {
+        assertThat(ServiceZones.codeFor("deliveryAddress", "Gampaha")).isEqualTo("ZONE_WP_SUBURB");
+        assertThat(ServiceZones.codeFor("deliveryAddress", " kandy ")).isEqualTo("ZONE_CP_KANDY");
+        assertThat(ServiceZones.codeFor("deliveryAddress", "Matara")).isEqualTo("ZONE_SP_GALLE");
+        // D20: an unknown or missing district is refused, never priced as Colombo.
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ServiceZones.codeFor("deliveryAddress", "Narnia"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("deliveryAddress.district 'Narnia' is not a Sri Lankan district");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ServiceZones.codeFor("pickupAddress", ""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("pickupAddress.district is required");
     }
 
     @Test

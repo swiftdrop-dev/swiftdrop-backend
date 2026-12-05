@@ -163,6 +163,7 @@ class MerchantOrderServiceTest {
         MerchantOrderCreateRequest req = new MerchantOrderCreateRequest();
         req.setRecipientEmail("alice@example.test");
         req.setMerchantOrderRef("ORD-DOWN");
+        withDetails(req);
         req.setWeightKg(BigDecimal.ONE);
         when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(new UpstreamServiceException("Parcel service is unavailable; the order was not created"));
@@ -213,11 +214,13 @@ class MerchantOrderServiceTest {
         MerchantOrderCreateRequest req1 = new MerchantOrderCreateRequest();
         req1.setRecipientEmail("alice@example.test");
         req1.setMerchantOrderRef("ORD-BULK-1");
+        withDetails(req1);
         req1.setWeightKg(new BigDecimal("1.0"));
 
         MerchantOrderCreateRequest req2 = new MerchantOrderCreateRequest();
         req2.setRecipientEmail("alice@example.test");
         req2.setMerchantOrderRef("ORD-BULK-2");
+        withDetails(req2);
         req2.setWeightKg(new BigDecimal("2.0"));
 
         when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
@@ -332,5 +335,79 @@ class MerchantOrderServiceTest {
         req.setRecipient(new MerchantRecipientRequest("Alice", "+94770000000", "  "));
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> merchantOrderService.createOrder(approvedMerchant, req, null))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** A complete order: everything the parcel needs comes from the merchant (D36). */
+    private static MerchantOrderCreateRequest withDetails(MerchantOrderCreateRequest req) {
+        req.setRecipient(new MerchantRecipientRequest("Alice", "+94771234567"));
+        req.setPickupAddress(new MerchantOrderAddressRequest("Pickup St", "Colombo 03", "Colombo", "00300"));
+        req.setDeliveryAddress(new MerchantOrderAddressRequest("Drop St", "Galle", "Galle", "80000"));
+        return req;
+    }
+
+    @Test
+    void anOrderMissingItsDetailsIsRefusedWithEveryMissingFieldNamedAndNothingIsInvented() {
+        MerchantOrderCreateRequest req = new MerchantOrderCreateRequest();
+        req.setRecipientEmail("alice@example.test");
+        req.setWeightKg(BigDecimal.ONE);
+        req.setDeliveryAddress(new MerchantOrderAddressRequest("Drop St", " ", "Galle", null));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> merchantOrderService.createOrder(approvedMerchant, req, null));
+        assertEquals("Missing required order details: recipient.name (or recipientName), recipient.phone (or recipientPhone), "
+                + "pickupAddress (street, city and district), deliveryAddress.city", ex.getMessage());
+        org.mockito.Mockito.verifyNoInteractions(parcelServiceClient);
+        verify(merchantOrderRepository, never()).save(any(MerchantOrder.class));
+    }
+
+    @Test
+    void aTextOnlyAddressIsRefusedBecauseItCannotBePriced() {
+        MerchantOrderCreateRequest req = withDetails(new MerchantOrderCreateRequest());
+        req.setRecipientEmail("alice@example.test");
+        req.setWeightKg(BigDecimal.ONE);
+        req.setDeliveryAddress(null);
+        req.setDeliveryAddressText("12 Temple Rd, Kandy");
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> merchantOrderService.createOrder(approvedMerchant, req, null));
+        assertTrue(ex.getMessage().contains("deliveryAddress (street, city and district; a text-only address cannot be priced or dispatched)"), ex.getMessage());
+        org.mockito.Mockito.verifyNoInteractions(parcelServiceClient);
+    }
+
+    @Test
+    void anUnknownDistrictIsRefusedNotPricedAsColombo() {
+        MerchantOrderCreateRequest req = withDetails(new MerchantOrderCreateRequest());
+        req.setRecipientEmail("alice@example.test");
+        req.setWeightKg(BigDecimal.ONE);
+        req.setDeliveryAddress(new MerchantOrderAddressRequest("Drop St", "Springfield", "Springfield", null));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> merchantOrderService.createOrder(approvedMerchant, req, null));
+        assertTrue(ex.getMessage().startsWith("deliveryAddress.district 'Springfield' is not a Sri Lankan district"), ex.getMessage());
+        org.mockito.Mockito.verifyNoInteractions(parcelServiceClient);
+    }
+
+    @Test
+    void theOrderIsBookedWithExactlyTheMerchantsDetailsAndTheirDistrictsZones() {
+        MerchantOrderCreateRequest req = withDetails(new MerchantOrderCreateRequest());
+        req.setRecipientEmail("alice@example.test");
+        req.setWeightKg(BigDecimal.ONE);
+        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new ParcelServiceClient.BookParcelResult("prc_9", "SWF-9", "CREATED", new BigDecimal("350.00")));
+        when(merchantOrderRepository.save(any(MerchantOrder.class))).thenAnswer(inv -> {
+            MerchantOrder o = inv.getArgument(0);
+            o.setId(UUID.randomUUID());
+            o.setCreatedAt(Instant.now());
+            o.setUpdatedAt(Instant.now());
+            return o;
+        });
+
+        merchantOrderService.createOrder(approvedMerchant, req, null);
+
+        verify(parcelServiceClient).bookParcel(any(), org.mockito.ArgumentMatchers.eq("Alice"), org.mockito.ArgumentMatchers.eq("+94771234567"),
+                org.mockito.ArgumentMatchers.eq("Drop St, Galle, Galle 80000"), org.mockito.ArgumentMatchers.eq("Pickup St, Colombo 03, Colombo 00300"),
+                any(), any(), any(), any(), any(),
+                org.mockito.ArgumentMatchers.eq("ZONE_WP_COLOMBO"), org.mockito.ArgumentMatchers.eq("ZONE_SP_GALLE"),
+                org.mockito.ArgumentMatchers.eq("alice@example.test"));
     }
 }

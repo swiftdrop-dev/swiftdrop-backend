@@ -22,12 +22,19 @@ public final class ServiceZones {
     private ServiceZones() {
     }
 
-    public static String codeFor(String district, String city) {
-        String zone = known(district);
-        if (zone == null) {
-            zone = known(city);
-        }
-        return zone != null ? zone : COLOMBO;
+    /** The pricing zone of one of Sri Lanka's 25 districts, if it is one. */
+    public static java.util.Optional<String> zoneOf(String district) {
+        return java.util.Optional.ofNullable(known(district));
+    }
+
+    /**
+     * The pricing zone for an order address. The district must be one of Sri Lanka's 25 districts: an unknown
+     * or missing district is refused (D20), never priced as Colombo.
+     */
+    public static String codeFor(String field, String district) {
+        return zoneOf(district).orElseThrow(() -> new IllegalArgumentException(field + ".district "
+                + (district == null || district.isBlank() ? "is required" : "'" + district.trim() + "' is not a Sri Lankan district")
+                + ": use one of the 25 districts (e.g. Colombo, Gampaha, Kandy, Galle)"));
     }
 
     private static String known(String place) {

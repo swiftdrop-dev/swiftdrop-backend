@@ -16,23 +16,25 @@ order instead of booking a second parcel.
 | Field | Required | Notes |
 |---|---|---|
 | `merchantOrderRef` | no | Your reference. Unique per merchant; generated (`ORD-…`) if absent. |
-| `recipient.name` / `recipientName` | yes* | Recipient's name. |
-| `recipient.phone` / `recipientPhone` | yes* | Sri Lankan number. |
+| `recipient.name` / `recipientName` | **yes** | Recipient's name. |
+| `recipient.phone` / `recipientPhone` | **yes** | Sri Lankan number. |
 | `recipient.email` / `recipientEmail` | **yes** | The delivery code (OTP) is emailed here. The courier needs it from the recipient to complete the delivery, so orders without it are refused. Max 254 characters. |
-| `pickupAddress` | yes* | `{street, city, district, postalCode}`. The district decides the pricing zone. |
-| `deliveryAddress` | yes | Same shape as `pickupAddress`. |
+| `pickupAddress` | **yes** | `{street, city, district, postalCode}`; street, city and district are required, postal code is optional. `district` must be one of Sri Lanka's 25 districts: it decides the pricing and dispatch zone. Text-only addresses (`pickupAddressText`) are refused. |
+| `deliveryAddress` | **yes** | Same shape and rules as `pickupAddress`. |
 | `weightKg` | yes | At least 0.01. |
 | `size` | no | `STANDARD` by default. |
 | `description`, `declaredValue`, `fragile`, `specialInstructions` | no | |
 | `paymentMethod` | no | `COD` by default. |
 
-\* Until D36 is fixed, merchant-service still fills a missing name, phone or pickup address with placeholder values; it will answer `400` instead.
+Nothing is filled in for you: a missing name, phone or address is refused, never replaced with a placeholder.
 
 Responses:
 
 - `201` with the order: `id`, `trackingNumber`, `parcelId`, `status`, fees.
 - `400` when a required field is missing or invalid. Example:
   `recipientEmail (or recipient.email) is required: the delivery code is emailed to the recipient, and the parcel cannot be delivered without it`.
+  Missing details are listed together: `Missing required order details: recipient.phone (or recipientPhone), pickupAddress.district`.
+  An unknown district: `deliveryAddress.district 'Springfield' is not a Sri Lankan district: use one of the 25 districts (e.g. Colombo, Gampaha, Kandy, Galle)`.
 - `401` without a valid key or token; `403` when the merchant is not approved.
 - `503` when parcel-service is unavailable (nothing is booked).
 
