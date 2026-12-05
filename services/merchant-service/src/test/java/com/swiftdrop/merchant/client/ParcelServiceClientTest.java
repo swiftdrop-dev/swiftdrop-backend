@@ -72,10 +72,48 @@ class ParcelServiceClientTest {
         assertThat(ServiceZones.codeFor("", "")).isEqualTo("ZONE_WP_COLOMBO");
     }
 
+    @Test
+    void recipientEmailIsForwardedOnlyWhenGiven() throws Exception {
+        AtomicReference<String> captured = new AtomicReference<>();
+        ParcelServiceClient client = clientAnswering(201,
+                "{\"id\":\"prc_1\",\"trackingNumber\":\"SWF-2026-1\",\"status\":\"CREATED\",\"totalFee\":450}", captured);
+        client.bookParcel("42c7e74e-3bf3-45fb-8423-6818000b32bf", "Alice", "+94770000000", "Drop St, Galle",
+                "Pickup St, Colombo", "Shoes", new BigDecimal("1.5"), "STANDARD", false, "COD",
+                "ZONE_WP_COLOMBO", "ZONE_SP_GALLE", "alice@example.test");
+        assertThat(captured.get()).contains("\"recipientEmail\":\"alice@example.test\"");
+        book(client);
+        assertThat(captured.get()).doesNotContain("recipientEmail");
+    }
+
+    @Test
+    void bookingUsesTheMerchantServiceRoleNotTheMerchantRole() throws Exception {
+        AtomicReference<String> auth = new AtomicReference<>();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/parcels", exchange -> {
+            auth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            exchange.getRequestBody().readAllBytes();
+            byte[] bytes = "{\"id\":\"prc_1\",\"trackingNumber\":\"SWF-2026-1\",\"status\":\"CREATED\",\"totalFee\":450}"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(201, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        book(new ParcelServiceClient("http://127.0.0.1:" + server.getAddress().getPort(), SECRET));
+
+        var claims = io.jsonwebtoken.Jwts.parser()
+                .verifyWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+                .build().parseSignedClaims(auth.get().substring("Bearer ".length())).getPayload();
+        // D16: parcel-service lets only customers and merchant-service book; "merchant" would now be refused.
+        assertThat(claims.get("role", String.class)).isEqualTo("merchant_service");
+        assertThat(claims.getSubject()).isEqualTo("42c7e74e-3bf3-45fb-8423-6818000b32bf");
+    }
+
     private static ParcelServiceClient.BookParcelResult book(ParcelServiceClient client) {
         return client.bookParcel("42c7e74e-3bf3-45fb-8423-6818000b32bf", "Alice", "+94770000000", "Drop St, Galle",
                 "Pickup St, Colombo", "Shoes", new BigDecimal("1.5"), "STANDARD", false, "COD",
-                "ZONE_WP_COLOMBO", "ZONE_SP_GALLE");
+                "ZONE_WP_COLOMBO", "ZONE_SP_GALLE", null);
     }
 
     private ParcelServiceClient clientAnswering(int status, String response, AtomicReference<String> captured) throws IOException {

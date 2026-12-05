@@ -54,6 +54,11 @@ public class OtpChallengeWriter {
         if (parcel.getRecipientPhone() == null || parcel.getRecipientPhone().isBlank()) {
             throw new ParcelStatusConflictException("Parcel has no usable recipient phone number");
         }
+        String destinationEmail = destinationEmail(parcel.getRecipientEmail(), parcel.getSenderEmail());
+        if (destinationEmail == null) {
+            throw new ParcelStatusConflictException(
+                    "Parcel has no recipient or customer email address to send the delivery code to");
+        }
 
         Instant now = clock.instant();
         var latest = challengeRepository
@@ -79,8 +84,8 @@ public class OtpChallengeWriter {
             challengeRepository.saveAndFlush(new ParcelDeliveryOtpChallenge(challengeId, parcelId,
                     assignment.getId(), trustedCourierId, codeHash, now, expiresAt));
             PreparedOtpDelivery prepared = new PreparedOtpDelivery(new OtpChallengeReceipt(challengeId, expiresAt,
-                    now.plus(RESEND_COOLDOWN), maskPhone(parcel.getRecipientPhone())),
-                    parcelId, parcel.getRecipientPhone(), code);
+                    now.plus(RESEND_COOLDOWN), maskEmail(destinationEmail)),
+                    parcelId, parcel.getTrackingNumber(), parcel.getRecipientPhone(), destinationEmail, code);
             handedOff = true;
             return prepared;
         } finally {
@@ -170,9 +175,19 @@ public class OtpChallengeWriter {
         }
     }
 
-    private String maskPhone(String phone) {
-        String digits = phone.replaceAll("\\D", "");
-        int visible = Math.min(4, digits.length());
-        return "*".repeat(Math.max(4, digits.length() - visible)) + digits.substring(digits.length() - visible);
+    /** The recipient's email when the booking gave one, otherwise the booking customer's account email. */
+    static String destinationEmail(String recipientEmail, String senderEmail) {
+        for (String candidate : new String[] {recipientEmail, senderEmail}) {
+            if (candidate != null && !candidate.isBlank() && candidate.indexOf('@') > 0) {
+                return candidate.trim();
+            }
+        }
+        return null;
+    }
+
+    /** e.g. n***@example.com: enough for the courier to tell the recipient where to look, not the address. */
+    static String maskEmail(String email) {
+        int at = email.indexOf('@');
+        return email.charAt(0) + "***" + email.substring(at);
     }
 }

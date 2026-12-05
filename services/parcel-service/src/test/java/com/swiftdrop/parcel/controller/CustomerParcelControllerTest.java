@@ -70,7 +70,7 @@ class CustomerParcelControllerTest {
 
     @Test
     void booksParcelSuccessfullyAndMarksFeePending() throws Exception {
-        when(parcelBookingService.bookParcel(any(), any())).thenAnswer(invocation -> {
+        when(parcelBookingService.bookParcel(any(), any(), any())).thenAnswer(invocation -> {
             com.swiftdrop.parcel.dto.request.CreateParcelBookingRequest req = invocation.getArgument(0);
             String sender = invocation.getArgument(1);
             Parcel p = new Parcel("prc_001", null, "SWF-2026-A1B2C3D4", "CREATED", null,
@@ -114,6 +114,41 @@ class CustomerParcelControllerTest {
                 .andExpect(jsonPath("$.totalFee").isEmpty())
                 .andExpect(jsonPath("$.feeStatus").value("PENDING_PRICING_SERVICE"))
                 .andExpect(jsonPath("$.paymentStatus").value("UNPAID"));
+    }
+
+    @Test
+    void customerBookingPassesTheCustomersOwnEmailForTheDeliveryCode() throws Exception {
+        when(parcelBookingService.bookParcel(any(), any(), any())).thenAnswer(invocation -> {
+            com.swiftdrop.parcel.dto.request.CreateParcelBookingRequest req = invocation.getArgument(0);
+            Parcel p = new Parcel("prc_003", null, "SWF-2026-A1B2C3D5", "CREATED", null,
+                    req.recipientName(), req.recipientPhone(), req.recipientAddress());
+            p.setCreatedAt(Instant.parse("2026-11-22T10:00:00Z"));
+            return p;
+        });
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/parcels")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"recipientName":"Kamal Perera","recipientPhone":"+94771234567","recipientAddress":"12 Temple Rd, Kandy",
+                                 "pickupAddress":"45 Galle Rd, Colombo 03","weightKg":2.5,"fromZoneCode":"ZONE_WP_COLOMBO",
+                                 "toZoneCode":"ZONE_CP_KANDY","recipientEmail":"kamal@example.test"}
+                                """))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated());
+        org.mockito.ArgumentCaptor<com.swiftdrop.parcel.dto.request.CreateParcelBookingRequest> req =
+                org.mockito.ArgumentCaptor.forClass(com.swiftdrop.parcel.dto.request.CreateParcelBookingRequest.class);
+        org.mockito.Mockito.verify(parcelBookingService).bookParcel(req.capture(), any(), org.mockito.ArgumentMatchers.eq("customer@swiftdrop.test"));
+        org.junit.jupiter.api.Assertions.assertEquals("kamal@example.test", req.getValue().recipientEmail());
+    }
+
+    @Test
+    void invalidRecipientEmailIsRejected() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/parcels")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"recipientName":"Kamal Perera","recipientPhone":"+94771234567","recipientAddress":"12 Temple Rd, Kandy",
+                                 "pickupAddress":"45 Galle Rd, Colombo 03","weightKg":2.5,"fromZoneCode":"ZONE_WP_COLOMBO",
+                                 "toZoneCode":"ZONE_CP_KANDY","recipientEmail":"not-an-email"}
+                                """))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
     }
 
     @Test
@@ -181,7 +216,7 @@ class CustomerParcelControllerTest {
 
     @Test
     void booksParcelWithCalculatedFeeSuccessfully() throws Exception {
-        when(parcelBookingService.bookParcel(any(), any())).thenAnswer(invocation -> {
+        when(parcelBookingService.bookParcel(any(), any(), any())).thenAnswer(invocation -> {
             com.swiftdrop.parcel.dto.request.CreateParcelBookingRequest req = invocation.getArgument(0);
             String sender = invocation.getArgument(1);
             Parcel p = new Parcel("prc_002", null, "SWF-2026-A1B2C3D4", "CREATED", null,

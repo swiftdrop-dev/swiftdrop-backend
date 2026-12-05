@@ -60,11 +60,12 @@ class OtpCodeCryptographyTest {
         char[] code = "001122".toCharArray();
         byte[] digest = new byte[32];
         OtpDeliveryCommand command = new OtpDeliveryCommand(UUID.randomUUID(), "prc_001",
-                "+94770000000", code, java.time.Instant.now());
+                "+94770000000", "SWF-TEST", "nimal@example.test", code, java.time.Instant.now());
         OtpChallengeReceipt receipt = new OtpChallengeReceipt(UUID.randomUUID(),
                 java.time.Instant.now().plusSeconds(300), java.time.Instant.now().plusSeconds(60), "******0000");
 
         assertFalse(command.toString().contains("001122"));
+        assertFalse(command.toString().contains("nimal@example.test"));
         assertFalse(receipt.toString().contains("001122"));
         assertFalse(receipt.toString().contains(Base64.getEncoder().encodeToString(digest)));
         assertEquals(4, OtpChallengeReceipt.class.getRecordComponents().length);

@@ -49,6 +49,13 @@ public class MerchantCredentialService {
     public ApiKeyCreatedResponse generateApiKey(UUID merchantId, GenerateApiKeyRequest request) {
         Merchant merchant = merchantRepository.findById(merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Merchant not found: " + merchantId));
+        // D9: keys are for approved merchants only (the same states validateApiKey and order creation accept).
+        var status = merchant.getStatus();
+        if (status != com.swiftdrop.merchant.entity.enums.MerchantStatus.APPROVED
+                && status != com.swiftdrop.merchant.entity.enums.MerchantStatus.ACTIVE) {
+            throw new com.swiftdrop.merchant.exception.UnauthorizedException(
+                    "API keys can only be generated once the merchant is approved (current status: " + status + ")");
+        }
 
         String env = request.getEnvironment() != null && request.getEnvironment().equalsIgnoreCase("SANDBOX")
                 ? "SANDBOX" : "PRODUCTION";

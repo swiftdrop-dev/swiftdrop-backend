@@ -8,8 +8,3 @@ services:
       MERCHANT_WEBHOOK_ALLOW_INSECURE_HTTP: "true"
     extra_hosts:
       - "host.docker.internal:host-gateway"
-  parcel-service:
-    environment:
-      # Local OTP gateway: issuing a delivery OTP succeeds, but the code is only logged by id and never exposed,
-      # so DELIVERED still cannot be reached (defect D11).
-      PARCEL_OTP_LOCAL_DELIVERY_ENABLED: "true"

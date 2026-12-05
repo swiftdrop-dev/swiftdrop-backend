@@ -45,6 +45,15 @@ public class ParcelBookingService {
 
     @Transactional
     public Parcel bookParcel(CreateParcelBookingRequest request, String senderId) {
+        return bookParcel(request, senderId, null);
+    }
+
+    /**
+     * @param senderEmail the booking customer's account email from their token, or null when the booker is a
+     *                    service (merchant orders); the delivery OTP falls back to it when there is no recipient email.
+     */
+    @Transactional
+    public Parcel bookParcel(CreateParcelBookingRequest request, String senderId, String senderEmail) {
         String parcelId = "prc_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         String trackingNumber = String.format("SWF-%d-%08X",
                 LocalDate.now().getYear(),
@@ -55,6 +64,8 @@ public class ParcelBookingService {
         parcel.setRecipientName(request.recipientName());
         parcel.setRecipientPhone(request.recipientPhone());
         parcel.setRecipientAddress(request.recipientAddress());
+        parcel.setRecipientEmail(normalizeEmail(request.recipientEmail()));
+        parcel.setSenderEmail(normalizeEmail(senderEmail));
         parcel.changeStatus("CREATED");
 
         parcel.setSenderId(senderId);
@@ -86,6 +97,8 @@ public class ParcelBookingService {
         event.setWeightKg(saved.getWeightKg());
         event.setParcelSize(saved.getParcelSize());
         event.setFragile(saved.getFragile());
+        // D35: dispatch files the job under the pickup zone (zones are owned by pricing-service).
+        event.setZoneCode(blankToNull(request.fromZoneCode()));
 
         String priority = "STANDARD";
         if (Boolean.TRUE.equals(saved.getFragile()) || "EXPRESS".equalsIgnoreCase(saved.getParcelSize())) {
@@ -122,6 +135,11 @@ public class ParcelBookingService {
                 fromZone,
                 toZone,
                 blankToNull(request.deliveryType()));
+    }
+
+    private static String normalizeEmail(String value) {
+        String email = blankToNull(value);
+        return email == null ? null : email.toLowerCase(java.util.Locale.ROOT);
     }
 
     private static String blankToNull(String value) {

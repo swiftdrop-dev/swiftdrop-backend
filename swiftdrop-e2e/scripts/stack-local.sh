@@ -49,6 +49,7 @@ make_env() {
     echo "NOTIFICATION_SERVICE_PORT=18088"
     echo "REPORTING_SERVICE_PORT=18090"
     echo "FRONTEND_PORT=15173"
+    echo "MAILPIT_UI_PORT=18025"
     echo "CORS_ALLOWED_ORIGINS=http://localhost:15173"
   } > "$ENV_FILE"
   # PGPASSWORD must match the generated postgres password.

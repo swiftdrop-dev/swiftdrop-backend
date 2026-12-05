@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { call, data, show } from '../../src/api';
-import { tag } from '../../src/env';
+import { tag, tagEmail } from '../../src/env';
+import { apiOrder, approvedMerchant } from '../../src/fixtures';
 import { newUser, seed, type Actor } from '../../src/actors';
 import { book, booking, until } from '../../src/lifecycle';
 import { LOCAL, sql } from '../../src/local';
@@ -108,8 +109,7 @@ test.describe('parcel-service', () => {
     expect((await call('POST', '/api/v1/parcels', { body: booking('anon') })).status).toBe(401);
   });
 
-  test('D16: only customers can book customer parcels', async () => {
-    test.fail(true, 'D16 (P2): POST /api/v1/parcels accepts any signed-in role (courier, dispatcher, merchant, admin)');
+  test('D16: only customers can book customer parcels; merchants book through the order API', async () => {
     const results: string[] = [];
     for (const role of ['courier', 'dispatcher', 'merchant', 'admin'] as const) {
       const a = await seed(role);
@@ -118,6 +118,15 @@ test.describe('parcel-service', () => {
     }
     test.info().annotations.push({ type: 'D16', description: results.join(' ') });
     expect(results.every((x) => x.endsWith('=403')), results.join(' ')).toBe(true);
+    const mine = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body: booking('as-customer') });
+    expect(mine.status, show(mine)).toBe(201);
+    // The service role merchant-service uses is not one a person can sign up for.
+    const r = await call('POST', '/api/v1/auth/register', { body: { name: 'svc', email: tagEmail('svc-role'), password: 'Passw0rd!e2e', role: 'merchant_service' } });
+    expect(r.status === 400 || String(r.body?.role ?? '').toLowerCase() === 'customer', `register as merchant_service -> ${show(r)}`).toBe(true);
+    // The merchant path still books (merchant-service calls parcel-service with its service role).
+    const m = await approvedMerchant('d16', await seed('admin'));
+    const order = await apiOrder(m.apiKey, 'd16');
+    expect(order.trackingNumber).toMatch(/^SWF-/);
   });
 
   test('D15: booking an unknown zone or unpriced route is a client error, not 503 "pricing unavailable"', async () => {

@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { call, data, show } from '../../src/api';
 import { newUser, seed, type Actor } from '../../src/actors';
-import { tag } from '../../src/env';
+import { tag, tagEmail } from '../../src/env';
 import { onboardMerchant } from '../../src/fixtures';
-import { jobFor, readyCourier, status, until } from '../../src/lifecycle';
+import { deliver, jobFor, readyCourier, status, until } from '../../src/lifecycle';
 import { startReceiver, signatureValid } from '../../src/webhook-receiver';
 import { Journey, describe, view } from '../../src/journey';
 
@@ -16,8 +16,9 @@ let admin: Actor, dispatcher: Actor, merchant: Actor, courier: Actor;
 let merchantId = '', apiKey = '', secret = '', orderId = '', tn = '', parcelId = '';
 
 /** Structured addresses: the form that prices correctly (the text-only form defaults to Colombo, D20). */
+const RECIPIENT_EMAIL = tagEmail('j2-recipient');
 const order = (ref: string) => ({
-  merchantOrderRef: ref, recipientName: tag('j2-recipient'), recipientPhone: '0771234567',
+  merchantOrderRef: ref, recipientName: tag('j2-recipient'), recipientPhone: '0771234567', recipientEmail: RECIPIENT_EMAIL,
   pickupAddress: { street: '45 Galle Rd', city: 'Colombo', district: 'Colombo', postalCode: '00300' },
   deliveryAddress: { street: '12 Temple Rd', city: 'Kandy', district: 'Kandy', postalCode: '20000' },
   description: 'e2e j2 order', weightKg: 2.5, size: 'STANDARD', fragile: false, paymentMethod: 'COD',
@@ -102,7 +103,14 @@ test('journey 2: merchant onboarding -> API order -> delivery with signed webhoo
       return { actual: `${describe(v)}; ${ev} x${hooksFor(ev).length}`, services: ['parcel', 'dispatch', 'tracking', 'merchant (webhook)'] };
     });
   }
-  J.blocked('courier', 'complete with OTP + photo', 'DELIVERED; PARCEL_DELIVERED webhook', 'D11');
+  await J.step('courier + recipient', 'OTP emailed to the order recipient; verify, photo, complete', 'DELIVERED; PARCEL_DELIVERED webhook signed', async () => {
+    const res = await deliver(courier, { id: parcelId, trackingNumber: tn }, RECIPIENT_EMAIL);
+    const v = await until('delivered', async () => { const x = await view(tn, parcelId, admin, dispatcher); return x.parcel === 'delivered' && x.tracking === 'delivered' ? x : undefined; });
+    const h = await until('PARCEL_DELIVERED webhook', async () => hooksFor('PARCEL_DELIVERED')[0], 30_000);
+    expect(signatureValid(h, secret)).toBe(true);
+    expect(v.dlq).toBe(0);
+    return { actual: `code emailed to ${res.receipt.destinationMasked} (${res.mail.subject}); ${describe(v)}; PARCEL_DELIVERED x${hooksFor('PARCEL_DELIVERED').length}`, services: ['parcel', 'mailpit', 'tracking', 'merchant (webhook)'] };
+  });
 
   await J.step('merchant', 'dashboard shows the order and its status', 'order listed; status follows the parcel', async () => {
     const list = data(await call('GET', '/api/v1/merchants/orders?size=50', { token: merchant.token, actor: merchant.name }));
@@ -110,8 +118,8 @@ test('journey 2: merchant onboarding -> API order -> delivery with signed webhoo
     expect(row).toBeTruthy();
     const one = data(await call('GET', `/api/v1/merchants/orders/${orderId}`, { headers: { 'X-API-Key': apiKey }, actor: 'merchant-api-key' }));
     // The order's own status is never updated after booking (D22); its tracking number links to live tracking.
-    test.info().annotations.push({ type: 'D22', description: `order status list=${row.status} get=${one.status}, parcel=out_for_delivery` });
-    return { actual: `listed with ${tn}; order status shows ${one.status} while the parcel is out_for_delivery`, services: ['merchant'], defect: 'D22' };
+    test.info().annotations.push({ type: 'D22', description: `order status list=${row.status} get=${one.status}, parcel=delivered` });
+    return { actual: `listed with ${tn}; order status shows ${one.status} while the parcel is delivered`, services: ['merchant'], defect: 'D22' };
   });
   await J.step('merchant', 'delivery log shows every webhook delivered', 'one SUCCESS delivery per event, none failed', async () => {
     const d = data(await call('GET', `/api/v1/merchants/${merchantId}/webhooks/deliveries?size=50`, { token: merchant.token, actor: merchant.name }));
@@ -136,5 +144,5 @@ test('journey 2: merchant onboarding -> API order -> delivery with signed webhoo
 test('D22: the merchant order status follows its parcel', async () => {
   test.fail(true, 'D22 (P2): merchant-service sets the order status at booking and never updates it');
   const one = data(await call('GET', `/api/v1/merchants/orders/${orderId}`, { headers: { 'X-API-Key': apiKey }, actor: 'merchant-api-key' }));
-  expect(String(one.status).toLowerCase()).toBe('out_for_delivery');
+  expect(String(one.status).toLowerCase()).toBe('delivered');
 });

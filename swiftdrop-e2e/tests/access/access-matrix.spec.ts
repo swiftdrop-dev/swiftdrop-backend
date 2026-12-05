@@ -105,8 +105,8 @@ test('measured access matrix for every endpoint', async () => {
 
   // Guard rails the matrix must always satisfy.
   const routed = rows.filter((r) => r.gateway === 'yes');
-  // Known: 503 on delivery-otp is D11; 502 on a stream right after another stream was aborted is D19.
-  const known = (r: Measured, s: number) => (s === 503 && r.path.endsWith('/delivery-otp')) || (s === 502 && r.path.endsWith('/stream'));
+  // Known: 502 on a stream right after another stream was aborted is D19.
+  const known = (r: Measured, s: number) => s === 502 && r.path.endsWith('/stream');
   const fiveXX = routed.flatMap((r) => ROLES.filter((k) => r.results[k].status >= 500 && !known(r, r.results[k].status)).map((k) => `${k} ${r.method} ${r.path} -> ${r.results[k].status}`));
   const wrongOwnerOk = rows.filter((r) => r.rule !== 'permitAll' && r.wrongOwner && r.wrongOwner.status >= 200 && r.wrongOwner.status < 300)
     .map((r) => `${r.method} ${r.path} -> ${r.wrongOwner!.status}`);

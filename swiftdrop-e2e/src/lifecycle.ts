@@ -103,3 +103,47 @@ export async function acceptViaApi(courier: Actor, staff: Actor, trackingNumber:
   expect(r.status, `accept: ${show(r)}`).toBeLessThan(300);
   return r;
 }
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+/** Uploads a proof-of-delivery photo for the courier's active assignment; returns the proof id. */
+export async function uploadProofPhoto(courier: Actor, parcelId: string): Promise<string> {
+  const mine = data(await call('GET', '/api/v1/parcels/me/assigned-deliveries?size=100', { token: courier.token, actor: courier.name }));
+  const item = (mine.content ?? mine).find((d: any) => (d.parcelId ?? d.id) === parcelId);
+  expect(item, `assignment for ${parcelId} in the courier's list`).toBeTruthy();
+  const { request } = await import('@playwright/test');
+  const { API_URL } = await import('./env');
+  const ctx = await request.newContext();
+  try {
+    const r = await ctx.post(`${API_URL}/api/v1/parcels/${parcelId}/delivery-photo?assignmentId=${item.assignmentId}`, {
+      headers: { Authorization: `Bearer ${courier.token}` }, multipart: { photo: { name: 'pod.png', mimeType: 'image/png', buffer: PNG } } });
+    const body = await r.json().catch(() => ({}));
+    expect(r.status(), `delivery-photo: ${JSON.stringify(body).slice(0, 200)}`).toBe(200);
+    return (body.data ?? body).proofId;
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+/**
+ * Completes a delivery the real way (D11): the courier requests the OTP, the recipient reads it from their inbox
+ * (`inboxAddress`), the courier verifies it, uploads the photo and completes. The parcel must be out for delivery.
+ */
+export async function deliver(courier: Actor, parcel: Parcel, inboxAddress: string) {
+  const { deliveryCodeFromInbox } = await import('./mailpit');
+  const issuedAt = Date.now();
+  const otp = await call('POST', `/api/v1/parcels/${parcel.id}/delivery-otp`, { token: courier.token, actor: courier.name });
+  expect(otp.status, `delivery-otp: ${show(otp)}`).toBe(200);
+  const receipt = data(otp);
+  const mail = await deliveryCodeFromInbox(inboxAddress, parcel.trackingNumber, issuedAt);
+  const verify = await call('POST', `/api/v1/parcels/${parcel.id}/delivery-otp/verify`, {
+    token: courier.token, actor: courier.name, body: { challengeId: receipt.challengeId, code: mail.code } });
+  expect(verify.status, show(verify)).toBe(200);
+  expect(data(verify).outcome).toBe('VERIFIED');
+  const proofId = await uploadProofPhoto(courier, parcel.id);
+  const done = await call('POST', `/api/v1/parcels/${parcel.id}/complete`, {
+    token: courier.token, actor: courier.name, body: { challengeId: receipt.challengeId, photoProofId: proofId } });
+  expect(done.status, `complete: ${show(done)}`).toBe(200);
+  expect(String(data(done).status).toLowerCase()).toBe('delivered');
+  return { receipt, mail, proofId, completedAt: data(done).completedAt };
+}

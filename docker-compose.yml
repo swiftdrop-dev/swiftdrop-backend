@@ -14,7 +14,7 @@ x-needs-postgres: &needs-postgres
 services:
   db-target-guard:
     image: postgres:16-alpine
-    container_name: swiftdrop-db-target-guard
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-db-target-guard
     entrypoint: ["/bin/sh", "/guard/check-db-target.sh"]
     environment:
       SWIFTDROP_ALLOW_NEON: ${SWIFTDROP_ALLOW_NEON:-false}
@@ -35,7 +35,7 @@ services:
 
   postgres:
     image: postgres:16-alpine
-    container_name: swiftdrop-postgres
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-postgres
     mem_limit: 384m
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
@@ -56,11 +56,11 @@ services:
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
-    container_name: swiftdrop-rabbitmq
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-rabbitmq
     mem_limit: 512m
     ports:
       - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
-      - "127.0.0.1:15672:15672"
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
@@ -72,13 +72,31 @@ services:
     networks:
       - swiftdrop-network
 
+  # Local inbox for delivery-OTP emails (D11). SMTP stays on the compose network; only the web UI/API is
+  # published, on localhost. The E2E suite reads codes from its API the way a recipient reads their inbox.
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-mailpit
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    environment:
+      MP_MAX_MESSAGES: "2000"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - swiftdrop-network
+
   auth-service:
     <<: *java-runtime
-    image: swiftdrop/auth-service:1.0.0
+    image: swiftdrop/auth-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/auth-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-auth-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-auth-service
     ports:
       - "127.0.0.1:${AUTH_SERVICE_PORT:-8081}:8081"
     environment:
@@ -115,11 +133,11 @@ services:
 
   parcel-service:
     <<: *java-runtime
-    image: swiftdrop/parcel-service:1.0.0
+    image: swiftdrop/parcel-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/parcel-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-parcel-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-parcel-service
     ports:
       - "127.0.0.1:${PARCEL_SERVICE_PORT:-8082}:8082"
     environment:
@@ -143,6 +161,10 @@ services:
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       PARCEL_OTP_HMAC_SECRET: ${PARCEL_OTP_HMAC_SECRET:?PARCEL_OTP_HMAC_SECRET must be set}
+      # Delivery OTP email (D11): Mailpit locally; AWS sets PARCEL_OTP_SENDER=ses.
+      PARCEL_OTP_SENDER: ${PARCEL_OTP_SENDER:-smtp}
+      PARCEL_SMTP_HOST: ${PARCEL_SMTP_HOST:-mailpit}
+      PARCEL_SMTP_PORT: ${PARCEL_SMTP_PORT:-1025}
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
@@ -151,6 +173,8 @@ services:
       db-target-guard: *needs-guard
       postgres: *needs-postgres
       rabbitmq:
+        condition: service_healthy
+      mailpit:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8082/actuator/health/readiness"]
@@ -163,11 +187,11 @@ services:
 
   pricing-service:
     <<: *java-runtime
-    image: swiftdrop/pricing-service:1.0.0
+    image: swiftdrop/pricing-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/pricing-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-pricing-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-pricing-service
     ports:
       - "127.0.0.1:${PRICING_SERVICE_PORT:-8083}:8083"
     environment:
@@ -202,11 +226,11 @@ services:
 
   merchant-service:
     <<: *java-runtime
-    image: swiftdrop/merchant-service:1.0.0
+    image: swiftdrop/merchant-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/merchant-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-merchant-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-merchant-service
     ports:
       - "127.0.0.1:${MERCHANT_SERVICE_PORT:-8084}:8084"
     environment:
@@ -248,11 +272,11 @@ services:
 
   dispatch-service:
     <<: *java-runtime
-    image: swiftdrop/dispatch-service:1.0.0
+    image: swiftdrop/dispatch-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/dispatch-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-dispatch-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-dispatch-service
     ports:
       - "127.0.0.1:${DISPATCH_SERVICE_PORT:-8085}:8085"
     environment:
@@ -289,11 +313,11 @@ services:
 
   courier-service:
     <<: *java-runtime
-    image: swiftdrop/courier-service:1.0.0
+    image: swiftdrop/courier-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/courier-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-courier-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-courier-service
     ports:
       - "127.0.0.1:${COURIER_SERVICE_PORT:-8086}:8086"
     environment:
@@ -327,11 +351,11 @@ services:
 
   tracking-service:
     <<: *java-runtime
-    image: swiftdrop/tracking-service:1.0.0
+    image: swiftdrop/tracking-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/tracking-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-tracking-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-tracking-service
     ports:
       - "127.0.0.1:${TRACKING_SERVICE_PORT:-8087}:8087"
     environment:
@@ -367,11 +391,11 @@ services:
 
   notification-service:
     <<: *java-runtime
-    image: swiftdrop/notification-service:1.0.0
+    image: swiftdrop/notification-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/notification-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-notification-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-notification-service
     ports:
       - "127.0.0.1:${NOTIFICATION_SERVICE_PORT:-8088}:8088"
     environment:
@@ -408,11 +432,11 @@ services:
 
   reporting-service:
     <<: *java-runtime
-    image: swiftdrop/reporting-service:1.0.0
+    image: swiftdrop/reporting-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/reporting-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-reporting-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-reporting-service
     ports:
       - "127.0.0.1:${REPORTING_SERVICE_PORT:-8090}:8090"
     environment:
@@ -448,11 +472,11 @@ services:
 
   api-gateway:
     <<: *java-runtime
-    image: swiftdrop/api-gateway:1.0.0
+    image: swiftdrop/api-gateway:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./api-gateway
       dockerfile: Dockerfile
-    container_name: swiftdrop-api-gateway
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-api-gateway
     ports:
       - "${GATEWAY_PORT:-8080}:8080"
     environment:
@@ -508,14 +532,14 @@ services:
       - swiftdrop-network
 
   frontend:
-    image: swiftdrop/frontend:1.0.0
+    image: swiftdrop/frontend:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ../swiftdrop-frontend
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: /api/v1
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
-    container_name: swiftdrop-frontend
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-frontend
     mem_limit: 128m
     ports:
       - "${FRONTEND_PORT:-5173}:8080"

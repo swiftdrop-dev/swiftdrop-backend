@@ -46,7 +46,8 @@ public class ParcelServiceClient {
                 .subject(senderId != null ? senderId : java.util.UUID.randomUUID().toString())
                 .claim("userId", senderId)
                 .claim("email", "merchant-service@swiftdrop.internal")
-                .claim("role", "merchant")
+                // A service role, not "merchant": parcel-service only lets customers and merchant-service book (D16).
+                .claim("role", "merchant_service")
                 .issuedAt(java.util.Date.from(now))
                 .expiration(java.util.Date.from(now.plusSeconds(300)))
                 .signWith(key)
@@ -75,7 +76,8 @@ public class ParcelServiceClient {
             Boolean fragile,
             String paymentMethod,
             String fromZoneCode,
-            String toZoneCode
+            String toZoneCode,
+            String recipientEmail
     ) {
         Map<String, Object> request = new HashMap<>();
         request.put("recipientName", recipientName);
@@ -89,6 +91,9 @@ public class ParcelServiceClient {
         request.put("paymentMethod", paymentMethod != null ? paymentMethod : "COD");
         request.put("fromZoneCode", fromZoneCode);
         request.put("toZoneCode", toZoneCode);
+        if (recipientEmail != null && !recipientEmail.isBlank()) {
+            request.put("recipientEmail", recipientEmail);
+        }
 
         Map<?, ?> response;
         try {

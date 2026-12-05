@@ -6,8 +6,9 @@ E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="$(cd "$E2E_DIR/.." && pwd)"
 ENV_FILE="${SWIFTDROP_E2E_ENV_FILE:-$E2E_DIR/.env.local}"
 GW="${API_URL:-http://localhost:18080}"
+P="${E2E_CONTAINER_PREFIX:-$(sed -n 's/^SWIFTDROP_CONTAINER_PREFIX=//p' "$ENV_FILE" 2>/dev/null)}"; P="${P:-swiftdrop}"
 compose() { docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" --env-file "$ENV_FILE" "$@"; }
-pgq() { docker exec swiftdrop-postgres psql -U postgres -d "$1" -tAc "$2" 2>/dev/null; }
+pgq() { docker exec "$P-postgres" psql -U postgres -d "$1" -tAc "$2" 2>/dev/null; }
 
 login() {  # seed users exist only with the dev profile (local stack)
   curl -s -m 10 -H 'content-type: application/json' \
@@ -35,7 +36,7 @@ echo "| Service | health / live / ready | DB · Flyway version | Hibernate valid
 echo "|---|---|---|---|---|---|---|---|---|"
 STATS="$(docker stats --no-stream --format '{{.Name}}|{{.MemUsage}}')"
 while IFS='|' read -r svc port db path tok; do
-  c="swiftdrop-$svc"
+  c="$P-$svc"
   h=$(curl -s -m 5 "http://127.0.0.1:1$port/actuator/health" | jq -r .status 2>/dev/null)
   l=$(curl -s -m 5 "http://127.0.0.1:1$port/actuator/health/liveness" | jq -r .status 2>/dev/null)
   r=$(curl -s -m 5 "http://127.0.0.1:1$port/actuator/health/readiness" | jq -r .status 2>/dev/null)
@@ -54,6 +55,6 @@ while IFS='|' read -r svc port db path tok; do
   mem=$(echo "$STATS" | grep "^$c|" | cut -d'|' -f2 | sed 's/ //g')
   echo "| $svc | ${h:-DOWN} / ${l:-?} / ${r:-?} | $dbcol | $hv | $mq | \`GET ${path}\` → $gwc | $errs | ${st:-?} | $mem |"
 done <<< "$ROWS"
-for c in swiftdrop-postgres swiftdrop-rabbitmq swiftdrop-frontend; do
-  echo "| ${c#swiftdrop-} | $(docker inspect -f '{{.State.Health.Status}}' $c 2>/dev/null) | | | | | | | $(echo "$STATS" | grep "^$c|" | cut -d'|' -f2 | sed 's/ //g') |"
+for c in "$P-postgres" "$P-rabbitmq" "$P-frontend"; do
+  echo "| ${c#"$P"-} | $(docker inspect -f '{{.State.Health.Status}}' $c 2>/dev/null) | | | | | | | $(echo "$STATS" | grep "^$c|" | cut -d'|' -f2 | sed 's/ //g') |"
 done

@@ -8,10 +8,10 @@ const ROLES = ['anonymous', 'customer', 'merchant', 'courier', 'dispatcher', 'ad
 /** Where the empty-body probe cannot show the real rule, the spec that proves it with real ids. */
 const NOTES: [RegExp, string][] = [
   [/^\/api\/v1\/parcels\/\{id\}\/(status|complete|delivery-otp\/verify|delivery-photo)$/, 'assigned courier only (body is validated first; wrong actors refused with real ids in parcel-courier-actions.spec)'],
-  [/^\/api\/v1\/parcels\/\{id\}\/delivery-otp$/, 'assigned courier only; 503 = D11'],
+  [/^\/api\/v1\/parcels\/\{id\}\/delivery-otp$/, 'assigned courier only'],
   [/^\/api\/v1\/tracking\/couriers\/me\/location$/, 'courier only (admin reaches body validation; refused with a valid body in parcel-courier-actions.spec)'],
   [/^\/api\/v1\/merchants?\/orders(\/bulk)?$/, 'approved merchant by X-API-Key or JWT (checked in the controller after body validation; merchant.spec)'],
-  [/^\/api\/v1\/parcels$/, 'any signed-in role can book (D16)'],
+  [/^\/api\/v1\/parcels$/, 'CUSTOMER books; merchants via /merchants/orders (D16)'],
   [/^\/api\/v1\/(parcels\/\{id\}|parcels\/track\/\{trackingNumber\}|receipts\/\{trackingNumber\})$/, 'owner, assigned courier, dispatcher, admin (ownership.spec)'],
   [/^\/api\/v1\/notifications\/\{id\}\/read$/, "recipient only (ownership.spec)"],
 ];
