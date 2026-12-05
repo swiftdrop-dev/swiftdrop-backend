@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { call, data, show } from '../../src/api';
-import { tag, tagEmail } from '../../src/env';
+import { tag, tagEmail, BASE_URL } from '../../src/env';
 import { login, newUser, seed, type Actor } from '../../src/actors';
 import { LOCAL, localJwtSecret, sql } from '../../src/local';
 
@@ -70,7 +70,7 @@ test.describe('api-gateway', () => {
   });
 
   test('CORS: frontend origin allowed, foreign origin refused', async () => {
-    const origin = process.env.E2E_FRONTEND_ORIGIN ?? 'http://localhost:15173';
+    const origin = process.env.E2E_FRONTEND_ORIGIN ?? new URL(BASE_URL).origin;
     const pre = (o: string) => call('OPTIONS', '/api/v1/auth/login', { headers: { Origin: o, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' } });
     const ok = await pre(origin);
     expect(ok.status).toBe(200);

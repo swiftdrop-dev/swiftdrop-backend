@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { API_URL } from '../../src/env';
 import { call, data, show, type Res } from '../../src/api';
 import { newUser, seed, type Actor } from '../../src/actors';
 import { assignAndAccept, book, readyCourier, status, type Parcel, postLocation } from '../../src/lifecycle';
@@ -65,7 +66,7 @@ test('wrong actors cannot change status, request/verify OTP, upload photo or com
       expect(allowed, `${n} ${what} -> ${show(r)}`).toContain(r.status);
     }
     const ctx = await (await import('@playwright/test')).request.newContext();
-    const photo = await ctx.post(`${process.env.API_URL ?? process.env.BASE_URL ?? 'http://localhost:15173'}/api/v1/parcels/${parcel.id}/delivery-photo?assignmentId=${assignmentId}`, {
+    const photo = await ctx.post(`${API_URL}/api/v1/parcels/${parcel.id}/delivery-photo?assignmentId=${assignmentId}`, {
       headers: { Authorization: `Bearer ${a.token}` }, multipart: { photo: { name: 'pod.png', mimeType: 'image/png', buffer: PNG } } });
     expect([403, 404], `${n} delivery-photo -> ${photo.status()}`).toContain(photo.status());
     await ctx.dispose();

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { API_URL } from '../../src/env';
 import { call, data } from '../../src/api';
 import { newUser, seed } from '../../src/actors';
 import { assignAndAccept, book, readyCourier, status, statusSequence, until } from '../../src/lifecycle';
@@ -39,7 +40,7 @@ test('D19: reconnecting to a stream right after the previous one was closed neve
   const customer = await newUser('customer', 'sse-abort');
   const p = await book(customer, 'sse-abort');
   await until('public tracking', async () => ((await call('GET', `/api/v1/tracking/public/${p.trackingNumber}`)).status === 200 || undefined));
-  const url = `${process.env.API_URL ?? process.env.BASE_URL ?? 'http://localhost:15173'}/api/v1/tracking/public/${p.trackingNumber}/stream`;
+  const url = `${API_URL}/api/v1/tracking/public/${p.trackingNumber}/stream`;
   const codes: Record<string, number> = {};
   // Pattern of a tracking page being left and reopened: open a stream, close it, reopen it, then a normal GET.
   const open = async (u: string) => {
