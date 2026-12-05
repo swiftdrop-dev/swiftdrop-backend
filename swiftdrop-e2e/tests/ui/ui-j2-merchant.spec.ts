@@ -193,16 +193,17 @@ test('UI journey 2: merchant onboarding, approval, API key, webhook, order', asy
       return { actual: 'endpoint listed with its URL; secret held in memory, not printed', services: ['frontend', 'merchant'] };
     });
 
-    await j.step('merchant', 'New Order: fill the form (Colombo → Kandy) and Create order', 'tracking number and fee shown; signed PARCEL_CREATED webhook', async () => {
+    await j.step('merchant', 'New Order: pickup pre-filled with the registered address; fill the rest (→ Kandy) and Create order', 'tracking number and fee shown; signed PARCEL_CREATED webhook', async () => {
       await navTo(m.page, '/merchant/orders/new');
       await label(m.page, 'Merchant order reference').fill(tag('order-ui-j2'));
       await label(m.page, 'Recipient name').fill(tag('recipient-ui-j2b'));
       await label(m.page, 'Recipient phone').fill('0779876543');
       await label(m.page, 'Recipient email (delivery code is sent here)').fill(tagEmail('recipient-ui-j2b'));
       const pick = m.page.getByRole('region', { name: 'Pickup address' }), del = m.page.getByRole('region', { name: 'Delivery address' });
-      await pick.getByLabel('Street', { exact: true }).fill('45 Galle Rd');
-      await pick.getByLabel('City', { exact: true }).fill('Colombo');
-      await pick.getByLabel('District', { exact: true }).fill('Colombo');
+      // D36: pickup starts as the registered primary pickup address, never a made-up one.
+      await expect(pick.getByLabel('Street', { exact: true })).toHaveValue(pickup.streetAddress);
+      await expect(pick.getByLabel('City', { exact: true })).toHaveValue(pickup.city);
+      await expect(pick.getByLabel('District', { exact: true })).toHaveValue(pickup.district);
       await del.getByLabel('Street', { exact: true }).fill('12 Temple Rd');
       await del.getByLabel('City', { exact: true }).fill('Kandy');
       await del.getByLabel('District', { exact: true }).fill('Kandy');
@@ -285,6 +286,28 @@ test('UI journey 2: merchant onboarding, approval, API key, webhook, order', asy
       const txt = (await row.innerText()).replace(/\s+/g, ' ');
       await shot(m.page, 'ui-j2-10-delivered');
       return { actual: `PARCEL_DELIVERED signed; row: ${txt.slice(0, 120)}`, services: ['parcel', 'merchant', 'webhook receiver', 'frontend'] };
+    });
+
+    await j.step('merchant', 'Bulk Booking: one row (→ Galle) and Submit', 'page names the registered pickup; the parcel is picked up there, never at a made-up "Main Warehouse" (D36)', async () => {
+      await navTo(m.page, '/merchant/bulk');
+      await expect(m.page.getByText(`Pickup for every parcel: ${pickup.addressLabel}, ${pickup.streetAddress}, ${pickup.city}, ${pickup.district}`)).toBeVisible({ timeout: 15_000 });
+      const name = tag('recipient-ui-j2-bulk');
+      await m.page.getByPlaceholder('Amal Perera').fill(name);
+      await m.page.getByPlaceholder('077-XXXXXXX').fill('0771112233');
+      await m.page.getByLabel('Recipient email, row 1').fill(tagEmail('recipient-ui-j2-bulk'));
+      await m.page.getByPlaceholder('12 Main Street').fill('8 Church St');
+      await m.page.getByLabel('City, row 1').fill('Galle Fort');
+      await m.page.getByLabel('District, row 1').selectOption('Galle');
+      await m.page.getByRole('button', { name: /Submit 1 Parcel/ }).click();
+      await expect(m.page.getByText('1 parcel(s) booked successfully!')).toBeVisible({ timeout: 20_000 });
+      await shot(m.page, 'ui-j2-10-bulk');
+      const orders = data(await call('GET', '/api/v1/merchants/orders?size=50', { token: merchant.token, actor: merchant.name }));
+      const o = ((Array.isArray(orders) ? orders : orders.content) as any[]).find((x) => String(x.merchantOrderRef).startsWith('BULK-') && JSON.stringify(x.details ?? {}).includes(name));
+      expect(o, 'bulk order listed').toBeTruthy();
+      const parcel = data(await call('GET', `/api/v1/parcels/${o.parcelId}`, { token: admin.token, actor: admin.name }));
+      expect(parcel.pickupAddress).toBe(`${pickup.streetAddress}, ${pickup.city}, ${pickup.district}`);
+      expect(String(parcel.recipientAddress)).toContain('8 Church St, Galle Fort, Galle');
+      return { actual: `${o.trackingNumber}: pickup "${parcel.pickupAddress}", delivery "${parcel.recipientAddress}"`, services: ['frontend', 'merchant', 'parcel'] };
     });
 
     await j.step('merchant + admin', 'no console errors, failed requests or sample data on any page visited', 'none', async () => {

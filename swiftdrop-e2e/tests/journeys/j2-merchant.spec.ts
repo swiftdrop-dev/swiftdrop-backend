@@ -16,7 +16,7 @@ let rx: Awaited<ReturnType<typeof startReceiver>>;
 let admin: Actor, dispatcher: Actor, merchant: Actor, courier: Actor;
 let merchantId = '', apiKey = '', secret = '', orderId = '', tn = '', parcelId = '';
 
-/** Structured addresses: the form that prices correctly (the text-only form defaults to Colombo, D20). */
+/** Structured addresses: the district decides the price and the dispatch zone (text-only addresses are refused, D20). */
 const RECIPIENT_EMAIL = tagEmail('j2-recipient');
 const order = (ref: string) => ({
   merchantOrderRef: ref, recipientName: tag('j2-recipient'), recipientPhone: '0771234567', recipientEmail: RECIPIENT_EMAIL,

@@ -101,6 +101,31 @@ test('a merchant order without a recipient email is refused with a clear 400; no
   expect(one.status, `no order stored: ${show(one)}`).toBe(404);
 });
 
+test('D36: an order missing its recipient or pickup is refused, naming every missing field; nothing is invented or booked', async () => {
+  const body: Record<string, unknown> = { ...merchantOrder('d36'), recipientName: undefined, recipientPhone: undefined, pickupAddress: undefined };
+  const r = await call('POST', '/api/v1/merchants/orders', { headers: { 'X-API-Key': apiKey }, actor: 'm1-apikey', body });
+  expect(r.status, show(r)).toBe(400);
+  expect(String(r.body?.message)).toBe('Missing required order details: recipient.name (or recipientName), '
+    + 'recipient.phone (or recipientPhone), pickupAddress (street, city and district)');
+  const one = await call('GET', `/api/v1/merchants/orders/${body.merchantOrderRef}`, { headers: { 'X-API-Key': apiKey }, actor: 'm1-apikey' });
+  expect(one.status, `no order stored: ${show(one)}`).toBe(404);
+});
+
+test('D20: a text-only address or an unknown district is refused with a clear 400, never priced as Colombo', async () => {
+  const text: Record<string, unknown> = { ...merchantOrder('d20-text'), deliveryAddress: undefined, deliveryAddressText: '12 Temple Rd, Kandy' };
+  const r1 = await call('POST', '/api/v1/merchants/orders', { headers: { 'X-API-Key': apiKey }, actor: 'm1-apikey', body: text });
+  expect(r1.status, show(r1)).toBe(400);
+  expect(String(r1.body?.message)).toContain('deliveryAddress (street, city and district; a text-only address cannot be priced or dispatched)');
+  const unknown = { ...merchantOrder('d20-district'), deliveryAddress: { street: '1 Main St', city: 'Springfield', district: 'Springfield' } };
+  const r2 = await call('POST', '/api/v1/merchants/orders', { headers: { 'X-API-Key': apiKey }, actor: 'm1-apikey', body: unknown });
+  expect(r2.status, show(r2)).toBe(400);
+  expect(String(r2.body?.message)).toMatch(/^deliveryAddress\.district 'Springfield' is not a Sri Lankan district/);
+  for (const ref of [text.merchantOrderRef, unknown.merchantOrderRef]) {
+    const one = await call('GET', `/api/v1/merchants/orders/${ref}`, { headers: { 'X-API-Key': apiKey }, actor: 'm1-apikey' });
+    expect(one.status, `no order stored: ${show(one)}`).toBe(404);
+  }
+});
+
 test('orders: missing or wrong API key is refused', async () => {
   const none = await call('POST', '/api/v1/merchants/orders', { body: merchantOrder('anon') });
   expect(none.status).toBe(401);
