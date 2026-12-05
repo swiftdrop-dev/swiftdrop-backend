@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { call, data, show } from '../../src/api';
 import { tag, tagEmail } from '../../src/env';
 import { login, newUser, seed, type Actor } from '../../src/actors';
-import { LOCAL, sql } from '../../src/local';
+import { LOCAL, localJwtSecret, sql } from '../../src/local';
 
 const b64url = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const claims = (jwt: string) => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
@@ -26,8 +26,8 @@ test.describe('api-gateway', () => {
         expect(r.status, `${what} ${path}: ${show(r)}`).toBe(401);
       }
     }
-    const secret = process.env.E2E_JWT_SECRET;
-    test.skip(!secret, 'expired-token check needs E2E_JWT_SECRET (local stack provides it)');
+    const secret = localJwtSecret();
+    test.skip(!secret, 'expired-token check needs E2E_JWT_SECRET off the local stack');
     const expired = sign({ ...c, iat: c.iat - 7200, exp: Math.floor(Date.now() / 1000) - 60 }, secret!);
     expect((await call('GET', '/api/v1/auth/admin/users', { token: expired, actor: 'expired-admin' })).status).toBe(401);
   });

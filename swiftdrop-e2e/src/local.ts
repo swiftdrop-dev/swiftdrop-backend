@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { BASE_URL } from './env';
 
 /**
@@ -49,4 +50,17 @@ export function webhookPrivateTargetsAllowed(): boolean {
   if (process.env.E2E_WEBHOOK_PRIVATE_ALLOWED) return process.env.E2E_WEBHOOK_PRIVATE_ALLOWED === '1';
   if (!LOCAL) return false;
   try { return docker(['exec', 'swiftdrop-merchant-service', 'printenv', 'MERCHANT_WEBHOOK_ALLOW_LOCALHOST']) === 'true'; } catch { return false; }
+}
+
+/**
+ * The local stack's JWT signing secret, read from the generated .env.local (never logged). Lets the gateway
+ * contract forge an expired token without the caller exporting E2E_JWT_SECRET. Undefined off the local stack.
+ */
+export function localJwtSecret(): string | undefined {
+  if (process.env.E2E_JWT_SECRET) return process.env.E2E_JWT_SECRET;
+  if (!LOCAL) return undefined;
+  const file = fileURLToPath(new URL('../.env.local', import.meta.url));
+  if (!existsSync(file)) return undefined;
+  const line = readFileSync(file, 'utf8').split('\n').find((l) => l.startsWith('JWT_SECRET='));
+  return line ? line.slice('JWT_SECRET='.length).trim() || undefined : undefined;
 }
