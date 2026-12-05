@@ -13,7 +13,7 @@ ROOT="$(cd "$E2E_DIR/.." && pwd)"
 ENV_FILE="${SWIFTDROP_E2E_ENV_FILE:-$E2E_DIR/.env.local}"
 DB_SERVICES=(auth-service parcel-service pricing-service merchant-service dispatch-service courier-service tracking-service notification-service)
 
-compose() { docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" --env-file "$ENV_FILE" "$@"; }
+compose() { docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" -f "$E2E_DIR/compose.e2e.yml" --env-file "$ENV_FILE" "$@"; }
 
 make_env() {
   [[ -f "$ENV_FILE" ]] && return 0
