@@ -175,3 +175,35 @@ export async function navTo(page: Page, path: string) {
   if (await link.count()) await link.click(); else await page.goto(path);
   await expect(page).toHaveURL(new RegExp(`${path.replace(/\//g, '\\/')}(\\?|$)`));
 }
+
+const POD_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+/**
+ * Courier's Proof of Delivery page, as a courier uses it: pick the parcel, request the OTP, type the code the recipient
+ * reads from their inbox (`inbox`), upload a photo, complete. Returns { blocked } when the page will not offer the OTP
+ * for this parcel's status, so the caller can record the defect.
+ */
+export async function courierProofOfDelivery(page: Page, trackingNumber: string, inbox: string) {
+  const { deliveryCodeFromInbox } = await import('./mailpit');
+  await navTo(page, '/courier/proof');
+  const select = page.locator('#pod-assignment');
+  await expect(select).toBeVisible({ timeout: 20_000 });
+  const value = await select.locator('option', { hasText: trackingNumber }).first().getAttribute('value');
+  await select.selectOption(value!);
+  const request = page.getByRole('button', { name: /Request OTP/ });
+  const status = (await page.locator('.pod-status-ready, .pod-status-waiting').first().innerText()).trim();
+  if (await request.isDisabled()) return { blocked: true, status };
+  const since = Date.now();
+  await request.click();
+  await expect(page.getByRole('status')).toContainText('verification code was requested', { timeout: 15_000 });
+  const mail = await deliveryCodeFromInbox(inbox, trackingNumber, since);
+  await page.locator('#pod-otp').fill(mail.code);
+  await page.getByRole('button', { name: /Verify OTP/ }).click();
+  await expect(page.getByRole('status')).toContainText('OTP verified', { timeout: 15_000 });
+  await page.locator('#pod-photo').setInputFiles({ name: 'pod.png', mimeType: 'image/png', buffer: POD_PNG });
+  await page.getByRole('button', { name: /Upload proof photo/ }).click();
+  await expect(page.getByText(/Photo proof accepted/)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: /Complete delivery/ }).click();
+  await expect(page.getByRole('button', { name: /Complete delivery/ })).toBeDisabled({ timeout: 15_000 });
+  return { blocked: false, status, subject: mail.subject };
+}

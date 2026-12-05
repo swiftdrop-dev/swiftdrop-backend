@@ -3,11 +3,12 @@ import { call, data } from '../../src/api';
 import { newUser, seed } from '../../src/actors';
 import { tag, tagEmail } from '../../src/env';
 import { describe, Journey, view } from '../../src/journey';
-import { acceptViaApi, readyCourier, until } from '../../src/lifecycle';
-import { COURIER_CONTEXT, courierAccept, courierQueueShows, courierStatus, dispatcherAssign, rolePage, rowBadge, settle, shot, timelineShows, timelineState, uiLogin, visibleMockMarkers } from '../../src/ui';
+import { acceptViaApi, deliver, readyCourier, until } from '../../src/lifecycle';
+import { COURIER_CONTEXT, courierAccept, courierProofOfDelivery, courierQueueShows, courierStatus, dispatcherAssign, rolePage, rowBadge, settle, shot, timelineShows, timelineState, uiLogin, visibleMockMarkers } from '../../src/ui';
 
 // UI journey 1: customer registers and books in the browser, dispatcher assigns and courier works the parcel in their
-// own browsers, while the customer's My Parcels page follows along live. Delivery itself is blocked by D11.
+// own browsers, while the customer's My Parcels page follows along live. The courier completes delivery with the code
+// the customer receives by email (Mailpit locally).
 test('UI journey 1: customer books, dispatcher assigns, courier delivers, customer watches live', async ({ browser }) => {
   test.setTimeout(300_000);
   const j = new Journey('ui-j1-customer', 'UI journey 1: customer happy path in the browser');
@@ -148,7 +149,23 @@ test('UI journey 1: customer books, dispatcher assigns, courier delivers, custom
       return { actual: 'notifications for the parcel listed', services: ['frontend', 'notification'] };
     });
 
-    j.blocked('courier', 'Proof of Delivery: send OTP, enter the code, photo, Complete', 'DELIVERED; receipt and rating available to the customer', 'D11 — the OTP never reaches the recipient');
+    await j.step('courier + customer', 'Proof of Delivery: request OTP, enter the code the customer got by email, photo, Complete', 'DELIVERED; customer timeline shows it live', async () => {
+      const res = await courierProofOfDelivery(cour.page, tn, email);
+      await shot(cour.page, 'ui-j1-09-proof-of-delivery');
+      let defect: string | undefined, note = `delivered in the browser; code emailed ("${res.subject}")`;
+      if (res.blocked) {
+        // D37: the page enables OTP, photo and completion only for in_transit; the API also allows out_for_delivery.
+        defect = 'D37';
+        note = `page shows status "${res.status}" and keeps Request OTP disabled; delivered with the emailed code via the API to continue`;
+        await deliver(courierApi, { id: parcelId, trackingNumber: tn }, email);
+      }
+      const v = await until('delivered', async () => { const x = await view(tn, parcelId, customer, dispatcherApi); return x.parcel === 'delivered' && x.tracking === 'delivered' ? x : undefined; });
+      await cust.page.waitForTimeout(3000);
+      const t = await timelineState(cust.page);
+      await shot(cust.page, 'ui-j1-10-delivered');
+      if (!defect && !t.active.concat(t.done).some((x) => /Delivered/.test(x))) defect = 'D30';
+      return { actual: `${note}; customer timeline current [${t.active.join(',')}]; ${describe(v)}`, services: ['frontend', 'parcel', 'mailpit', 'tracking (SSE)'], defect };
+    });
 
     await j.step('all roles', 'no console errors, failed requests or sample data on any page visited', 'none', async () => {
       const markers = [...await visibleMockMarkers(cust.page), ...await visibleMockMarkers(disp.page), ...await visibleMockMarkers(cour.page)];
