@@ -76,3 +76,5 @@ These run automatically through Flyway at start-up; listed so the release notes 
 
 - parcel-service `V9__parcel_contact_emails.sql`: nullable `recipient_email` and `sender_email` (additive).
 - dispatch-service `V3__job_zone_code.sql`: `zone_code` with a backfill and an index (D35).
+- merchant-service `V5__merchant_document_files.sql`: new table `merchant_document_files` (KYC files, up to 5 MB each, stored as `bytea`; D34). Additive. merchant-service will not start until it is applied (schema validation).
+  The gateway and any ingress in front of merchant-service must accept request bodies of at least 6 MB on `POST /api/v1/merchants/onboarding/*/documents/file`.
