@@ -72,7 +72,8 @@ class ParcelBookingServiceTest {
                 "+94770000000",
                 "ZONE_WP_COLOMBO",
                 "ZONE_CP_KANDY",
-                "STANDARD"
+                "STANDARD",
+                null
         );
 
         when(parcelRepository.save(any(Parcel.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -110,6 +111,23 @@ class ParcelBookingServiceTest {
     }
 
     @Test
+    void bookingStoresNormalisedRecipientAndCustomerEmailsForTheDeliveryCode() {
+        CreateParcelBookingRequest request = new CreateParcelBookingRequest(
+                "Nimal Silva", "+94771234567", "100 Galle Road, Colombo 03", "12 Warehouse Road, Colombo 10",
+                null, new BigDecimal("1.00"), "STANDARD", false, "COD", null, null, null,
+                "ZONE_WP_COLOMBO", "ZONE_CP_KANDY", "STANDARD", "  Nimal@Example.TEST ");
+        when(parcelRepository.save(any(Parcel.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Parcel saved = parcelBookingService.bookParcel(request, "cust-101", "Customer@Example.test");
+
+        assertEquals("nimal@example.test", saved.getRecipientEmail());
+        assertEquals("customer@example.test", saved.getSenderEmail());
+        ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+        verify(outboxEventService).saveEvent(eq("PARCEL"), eq(saved.getId()), eq("PARCEL_CREATED"), payload.capture());
+        assertTrue(!payload.getValue().contains("example.test"), "emails stay out of parcel.created");
+    }
+
+    @Test
     void bookingFailsOnSave_doesNotLeavePublishableEvent() {
         CreateParcelBookingRequest request = new CreateParcelBookingRequest(
                 "Nimal Silva",
@@ -126,7 +144,8 @@ class ParcelBookingServiceTest {
                 "+94770000000",
                 "ZONE_WP_COLOMBO",
                 "ZONE_WP_COLOMBO",
-                "STANDARD"
+                "STANDARD",
+                null
         );
 
         when(parcelRepository.save(any(Parcel.class))).thenThrow(new RuntimeException("Database error"));

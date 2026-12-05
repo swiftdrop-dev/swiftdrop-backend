@@ -244,8 +244,10 @@ class OtpChallengeTransactionTest {
     }
 
     private void saveAssignedParcel(String parcelId, String courierId, String status) {
-        parcelRepository.saveAndFlush(new Parcel(parcelId, courierId, "SWF-TEST-" + parcelId,
-                status, null, "Recipient", "+94770000000", "Test address"));
+        Parcel parcel = new Parcel(parcelId, courierId, "SWF-TEST-" + parcelId,
+                status, null, "Recipient", "+94770000000", "Test address");
+        parcel.setRecipientEmail("recipient@example.test");
+        parcelRepository.saveAndFlush(parcel);
         assignmentRepository.saveAndFlush(new ParcelAssignment(parcelId, courierId,
                 NOW, null, "Test assignment"));
     }

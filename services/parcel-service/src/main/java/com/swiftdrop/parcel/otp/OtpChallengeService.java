@@ -6,15 +6,15 @@ import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
 
-/** OTP orchestration without an HTTP or notification-provider implementation. */
+/** Issues a delivery OTP through the configured {@link OtpSender} and verifies it. */
 @Service
 public class OtpChallengeService {
     private final OtpChallengeWriter writer;
-    private final Optional<OtpDeliveryGateway> deliveryGateway;
+    private final Optional<OtpSender> sender;
 
-    public OtpChallengeService(OtpChallengeWriter writer, Optional<OtpDeliveryGateway> deliveryGateway) {
+    public OtpChallengeService(OtpChallengeWriter writer, Optional<OtpSender> sender) {
         this.writer = writer;
-        this.deliveryGateway = deliveryGateway;
+        this.sender = sender;
     }
 
     /**
@@ -22,11 +22,12 @@ public class OtpChallengeService {
      * Without a configured delivery adapter this fails before creating a challenge.
      */
     public OtpChallengeReceipt issue(String parcelId, String trustedCourierId) {
-        OtpDeliveryGateway gateway = deliveryGateway.orElseThrow(OtpDeliveryUnavailableException::new);
+        OtpSender gateway = sender.orElseThrow(OtpDeliveryUnavailableException::new);
         PreparedOtpDelivery prepared = writer.prepare(parcelId, trustedCourierId);
         try {
             gateway.sendOtp(new OtpDeliveryCommand(prepared.challengeId(), prepared.parcelId(),
-                    prepared.recipientPhone(), prepared.code(), prepared.expiresAt()));
+                    prepared.recipientPhone(), prepared.trackingNumber(), prepared.destinationEmail(),
+                    prepared.code(), prepared.expiresAt()));
             return prepared.receipt();
         } catch (RuntimeException deliveryFailure) {
             writer.invalidateAfterDeliveryFailure(prepared.parcelId(), prepared.challengeId());

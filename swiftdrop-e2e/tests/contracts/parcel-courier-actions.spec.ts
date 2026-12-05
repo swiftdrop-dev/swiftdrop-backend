@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { API_URL } from '../../src/env';
+import { API_URL, tagEmail } from '../../src/env';
 import { call, data, show, type Res } from '../../src/api';
 import { newUser, seed, type Actor } from '../../src/actors';
-import { assignAndAccept, book, readyCourier, status, type Parcel, postLocation } from '../../src/lifecycle';
+import { assignAndAccept, book, booking, deliver, readyCourier, status, type Parcel, postLocation, uploadProofPhoto } from '../../src/lifecycle';
+import { deliveryCodeFromInbox, inbox } from '../../src/mailpit';
 
 // Item 2: courier-only actions. Only the assigned courier may act; anything else succeeding is P0.
 test.describe.configure({ mode: 'serial' });
@@ -60,9 +61,7 @@ test('wrong actors cannot change status, request/verify OTP, upload photo or com
     ];
     for (const [what, fn] of tries) {
       const r = await fn();
-      // D11: with no OTP provider, issue() fails (503) before the assignment check, and no
-      // challenge is created; once a provider exists, prepare() refuses other couriers (403).
-      const allowed = what === 'POST delivery-otp' && n.startsWith('courier') ? [403, 404, 503] : [403, 404];
+      const allowed = [403, 404];
       expect(allowed, `${n} ${what} -> ${show(r)}`).toContain(r.status);
     }
     const ctx = await (await import('@playwright/test')).request.newContext();
@@ -100,9 +99,69 @@ test('assigned courier: valid transition allowed, invalid transition refused, fa
   expect([400, 409], show(bogus)).toContain(bogus.status);
 });
 
-test('D11: assigned courier can obtain a delivery OTP (required to complete)', async () => {
-  test.fail(true, 'D11 (P1): no OTP delivery provider is configured -> 503, so no parcel can reach DELIVERED');
+// D11: the delivery OTP is emailed (Mailpit locally); the courier gets it only from the recipient.
+test('D11: OTP is emailed to the booking customer; wrong codes and bypass values are refused; the real code delivers', async () => {
   expect((await status(courierA, parcel.id, 'out_for_delivery')).status).toBe(200);
+  const before = Date.now();
   const otp = await call('POST', `/api/v1/parcels/${parcel.id}/delivery-otp`, { token: courierA.token, actor: courierA.name });
-  expect(otp.status, show(otp)).toBe(201);
+  expect(otp.status, show(otp)).toBe(200);
+  const receipt = data(otp);
+  expect(JSON.stringify(receipt), 'the API never returns the code').not.toMatch(/"(code|otp|otpCode)"/);
+  expect(receipt.destinationMasked).toBe(`${sender.email[0]}***${sender.email.slice(sender.email.indexOf('@'))}`);
+  const mail = await deliveryCodeFromInbox(sender.email, parcel.trackingNumber, before);
+  expect(mail.count, 'one email per request').toBe(1);
+
+  for (const bogus of ['000000', 'AUTO', '123456'].filter((c) => c !== mail.code)) {
+    const r = await call('POST', `/api/v1/parcels/${parcel.id}/delivery-otp/verify`, { token: courierA.token, actor: courierA.name, body: { challengeId: receipt.challengeId, code: bogus } });
+    expect(r.status, show(r)).toBe(200);
+    expect(data(r).outcome, `bypass value ${bogus}`).toBe('INVALID');
+  }
+  const early = await call('POST', `/api/v1/parcels/${parcel.id}/complete`, { token: courierA.token, actor: courierA.name, body: { challengeId: receipt.challengeId, photoProofId: receipt.challengeId } });
+  expect(early.status, `complete before verification: ${show(early)}`).toBeGreaterThanOrEqual(400);
+  const viaStatus = await status(courierA, parcel.id, 'delivered');
+  expect([400, 409], `PATCH status=delivered is not a way round the OTP: ${show(viaStatus)}`).toContain(viaStatus.status);
+
+  const ok = await call('POST', `/api/v1/parcels/${parcel.id}/delivery-otp/verify`, { token: courierA.token, actor: courierA.name, body: { challengeId: receipt.challengeId, code: mail.code } });
+  expect(data(ok).outcome).toBe('VERIFIED');
+  const proofId = await uploadProofPhoto(courierA, parcel.id);
+  const done = await call('POST', `/api/v1/parcels/${parcel.id}/complete`, { token: courierA.token, actor: courierA.name, body: { challengeId: receipt.challengeId, photoProofId: proofId } });
+  expect(done.status, show(done)).toBe(200);
+  expect(await parcelStatus()).toMatch(/delivered/i);
+});
+
+test('D11: a recipient email on the booking receives the code instead of the customer', async () => {
+  const recipient = tagEmail('recipient-d11');
+  const p2 = await book(sender, 'otp-recipient', { recipientEmail: recipient.toUpperCase() });
+  const c = await newUser('courier', 'otp-r', admin);
+  const { courierId } = await readyCourier(c);
+  await assignAndAccept(dispatcher, c, courierId, p2, sender);
+  for (const s of ['picked_up', 'in_transit', 'out_for_delivery']) expect((await status(c, p2.id, s)).status).toBe(200);
+  const res = await deliver(c, p2, recipient);
+  expect(res.receipt.destinationMasked).toBe(`${recipient[0]}***${recipient.slice(recipient.indexOf('@'))}`);
+  expect(await inbox(sender.email, p2.trackingNumber), 'the customer got no code for this parcel').toHaveLength(0);
+});
+
+test('D11: five wrong codes lock the challenge; the real code then fails; invalid email is 400', async () => {
+  const bad = await call('POST', '/api/v1/parcels', { token: sender.token, actor: sender.name, body: booking('bad-email', { recipientEmail: 'not-an-email' }) });
+  expect(bad.status, show(bad)).toBe(400);
+  const p3 = await book(sender, 'otp-exhaust');
+  const c = await newUser('courier', 'otp-x', admin);
+  const { courierId } = await readyCourier(c);
+  await assignAndAccept(dispatcher, c, courierId, p3, sender);
+  for (const s of ['picked_up', 'in_transit', 'out_for_delivery']) expect((await status(c, p3.id, s)).status).toBe(200);
+  const before = Date.now();
+  const receipt = data(await call('POST', `/api/v1/parcels/${p3.id}/delivery-otp`, { token: c.token, actor: c.name }));
+  const { code } = await deliveryCodeFromInbox(sender.email, p3.trackingNumber, before);
+  const wrong = code === '999999' ? '888888' : '999999';
+  const outcomes: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    const r = await call('POST', `/api/v1/parcels/${p3.id}/delivery-otp/verify`, { token: c.token, actor: c.name, body: { challengeId: receipt.challengeId, code: wrong } });
+    outcomes.push(data(r).outcome);
+  }
+  expect(outcomes).toEqual(['INVALID', 'INVALID', 'INVALID', 'INVALID', 'EXHAUSTED']);
+  const late = await call('POST', `/api/v1/parcels/${p3.id}/delivery-otp/verify`, { token: c.token, actor: c.name, body: { challengeId: receipt.challengeId, code } });
+  expect(data(late).outcome, 'the real code no longer works').not.toBe('VERIFIED');
+  const again = await call('POST', `/api/v1/parcels/${p3.id}/delivery-otp`, { token: c.token, actor: c.name });
+  expect(again.status, `re-request inside the 60 s cooldown: ${show(again)}`).toBe(429);
+  // Expiry (5 min TTL) is proven in OtpEmailDeliveryTest.anExpiredCodeIsRefusedEvenWhenCorrect.
 });

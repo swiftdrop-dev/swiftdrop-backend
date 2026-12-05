@@ -13,7 +13,14 @@ public class MerchantOrderCreateRequest {
     @JsonAlias({"reference", "orderRef", "merchant_order_ref"})
     private String merchantOrderRef;
 
+    @jakarta.validation.Valid
     private MerchantRecipientRequest recipient;
+
+    /** Optional; the parcel's delivery code is emailed here (D11). */
+    @JsonAlias({"recipient_email", "receiverEmail"})
+    @jakarta.validation.constraints.Email(message = "Recipient email must be a valid email address")
+    @jakarta.validation.constraints.Size(max = 254, message = "Recipient email must be at most 254 characters")
+    private String recipientEmail;
 
     @JsonAlias({"recipient_name", "receiverName"})
     private String recipientName;
@@ -70,6 +77,21 @@ public class MerchantOrderCreateRequest {
             return recipient.phone().trim();
         }
         return recipientPhone != null ? recipientPhone.trim() : "+94770000000";
+    }
+
+    public String getEffectiveRecipientEmail() {
+        if (recipient != null && recipient.email() != null && !recipient.email().isBlank()) {
+            return recipient.email().trim();
+        }
+        return recipientEmail != null && !recipientEmail.isBlank() ? recipientEmail.trim() : null;
+    }
+
+    public String getRecipientEmail() {
+        return recipientEmail;
+    }
+
+    public void setRecipientEmail(String recipientEmail) {
+        this.recipientEmail = recipientEmail;
     }
 
     public String getEffectivePickupAddress() {

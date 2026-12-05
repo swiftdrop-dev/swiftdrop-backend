@@ -1,10 +1,10 @@
-import { expect, request, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { call, data, show } from '../../src/api';
 import { newUser, login, seed, type Actor } from '../../src/actors';
 import { API_URL } from '../../src/env';
 
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-import { booking, jobFor, readyCourier, status, statusSequence, until, type Parcel } from '../../src/lifecycle';
+import { booking, jobFor, readyCourier, status, statusSequence, until, uploadProofPhoto, type Parcel } from '../../src/lifecycle';
+import { deliveryCodeFromInbox } from '../../src/mailpit';
 import { openStream } from '../../src/sse';
 import { Journey, describe, view, type View } from '../../src/journey';
 
@@ -96,16 +96,20 @@ test('journey 1: register -> book -> dispatch -> deliver', async () => {
     await until('location event', async () => trackStream.events.some((e) => e.event === 'location') || undefined, 10_000);
     return { actual: `202 ${JSON.stringify(r.body)}; location event received`, services: ['tracking'] };
   });
-  let challengeId = '';
-  await J.step('courier', 'request the delivery OTP', 'challenge issued; code sent to the recipient', async () => {
+  let challengeId = '', code = '';
+  await J.step('courier', 'request the delivery OTP', 'challenge issued; code emailed, never returned by the API', async () => {
+    const issuedAt = Date.now();
     const r = await call('POST', `/api/v1/parcels/${p.id}/delivery-otp`, { token: courier.token, actor: courier.name });
-    test.info().annotations.push({ type: 'D11', description: `delivery-otp -> ${r.status}` });
-    expect(r.status, show(r)).toBeLessThan(300);
+    expect(r.status, show(r)).toBe(200);
+    expect(JSON.stringify(r.body)).not.toMatch(/"(code|otp|otpCode)"/);
     challengeId = data(r).challengeId;
-    return { actual: `${r.status}, challenge issued (local gateway logs ids only; the code reaches nobody)`, services: ['parcel'] };
+    const mail = await deliveryCodeFromInbox(customer.email, p.trackingNumber, issuedAt);
+    code = mail.code;
+    return { actual: `200 challenge ${challengeId.slice(0, 8)}; emailed to ${data(r).destinationMasked}: "${mail.subject}"`, services: ['parcel', 'mailpit'] };
   });
   await J.step('courier', 'verify a wrong OTP', 'refused', async () => {
-    const r = await call('POST', `/api/v1/parcels/${p.id}/delivery-otp/verify`, { token: courier.token, actor: courier.name, body: { challengeId, otpCode: '000000', code: '000000' } });
+    const wrong = code === '000000' ? '111111' : '000000';
+    const r = await call('POST', `/api/v1/parcels/${p.id}/delivery-otp/verify`, { token: courier.token, actor: courier.name, body: { challengeId, code: wrong } });
     expect(r.status, show(r)).toBe(200);
     expect(data(r).outcome).toBe('INVALID');
     expect(data(r).verifiedAt).toBeNull();
@@ -113,39 +117,38 @@ test('journey 1: register -> book -> dispatch -> deliver', async () => {
     expect(done.status, `complete without a verified OTP: ${show(done)}`).toBeGreaterThanOrEqual(400);
     return { actual: `verify -> ${r.status} outcome=INVALID; complete -> ${done.status}`, services: ['parcel'] };
   });
-  await J.step('courier', 'upload the proof photo', '200 with a proof id (local no-op store: bytes discarded, D21)', async () => {
-    const mine = data(await call('GET', '/api/v1/parcels/me/assigned-deliveries', { token: courier.token, actor: courier.name }));
-    const item = (mine.content ?? mine).find((d: any) => (d.parcelId ?? d.id) === p.id);
-    const ctx = await request.newContext();
-    const r = await ctx.post(`${API_URL}/api/v1/parcels/${p.id}/delivery-photo?assignmentId=${item.assignmentId}`, {
-      headers: { Authorization: `Bearer ${courier.token}` }, multipart: { photo: { name: 'pod.png', mimeType: 'image/png', buffer: PNG } } });
-    const body = (await r.text()).slice(0, 160);
-    await ctx.dispose();
-    test.info().annotations.push({ type: 'photo', description: `delivery-photo -> ${r.status()} ${body}` });
-    return { actual: `${r.status()} ${body}`, services: ['parcel'] };
+  await J.step('recipient + courier', 'customer reads the code from their inbox; courier verifies it', 'VERIFIED', async () => {
+    const r = await call('POST', `/api/v1/parcels/${p.id}/delivery-otp/verify`, { token: courier.token, actor: courier.name, body: { challengeId, code } });
+    expect(data(r).outcome, show(r)).toBe('VERIFIED');
+    return { actual: `outcome=VERIFIED at ${data(r).verifiedAt}`, services: ['parcel'] };
   });
-  J.blocked('recipient', 'read the OTP from SMS/notification', 'recipient receives the code', 'D11: no OTP delivery channel');
-  J.blocked('courier', 'verify OTP + photo, complete', 'parcel DELIVERED', 'D11');
-  J.blocked('admin', 'reports count one more delivered parcel', 'deliveredParcels +1', 'D11');
+  await J.step('courier', 'upload the proof photo and complete', 'DELIVERED in parcel, tracking and dispatch', async () => {
+    const proofId = await uploadProofPhoto(courier, p.id);
+    const done = await call('POST', `/api/v1/parcels/${p.id}/complete`, { token: courier.token, actor: courier.name, body: { challengeId, photoProofId: proofId } });
+    expect(done.status, show(done)).toBe(200);
+    const v = await settle('delivered everywhere', (x) => x.parcel === 'delivered' && x.tracking === 'delivered');
+    expect(v.dlq).toBe(0);
+    return { actual: `${done.status} ${data(done).status}; ${describe(v)}`, services: ['parcel', 'dispatch', 'tracking', 'notification'] };
+  });
 
-  await J.step('customer', 'see every status in history', 'pending, assigned, picked_up, in_transit, out_for_delivery in order', async () => {
+  await J.step('customer', 'see every status in history', 'pending, assigned, picked_up, in_transit, out_for_delivery, delivered in order', async () => {
     const t = data(await call('GET', `/api/v1/tracking/${p.trackingNumber}`, { token: customer.token, actor: customer.name }));
     const { seq, raw, pendingCount } = statusSequence(t.timeline);
     expect(pendingCount, 'D7: one Booking Confirmed').toBe(1);
-    expect(seq).toEqual(['pending', 'assigned', 'picked_up', 'in_transit', 'out_for_delivery']);
+    expect(seq).toEqual(['pending', 'assigned', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered']);
     return { actual: `${seq.join(' > ')} (${raw.length} events)`, services: ['tracking'] };
   });
   await J.step('customer', 'receive each status live on the open stream', 'a status event for each change', async () => {
     const got = trackStream.events.filter((e) => e.event === 'status').map((e) => e.data?.status ?? e.data?.currentStatus);
-    for (const s of ['picked_up', 'in_transit', 'out_for_delivery']) expect(got, `live ${s}`).toContain(s);
+    for (const s of ['picked_up', 'in_transit', 'out_for_delivery', 'delivered']) expect(got, `live ${s}`).toContain(s);
     return { actual: `live status events: ${got.join(', ')}`, services: ['tracking (SSE)', 'gateway', 'nginx'] };
   });
   await J.step('customer', 'one notification per status, live too', 'exactly one of each type; pushed on the notification stream', async () => {
     const v = await view(p.trackingNumber, p.id, customer, dispatcher);
-    for (const t of ['BOOKING_CONFIRMED', 'COURIER_ASSIGNED', 'PARCEL_PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'])
+    for (const t of ['BOOKING_CONFIRMED', 'COURIER_ASSIGNED', 'PARCEL_PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERY_SUCCESSFUL'])
       expect(v.notifications.filter((x) => x === t).length, t).toBe(1);
     const live = noteStream.events.filter((e) => e.event !== 'snapshot').length;
-    expect(live).toBeGreaterThanOrEqual(5);
+    expect(live).toBeGreaterThanOrEqual(6);
     return { actual: `[${v.notifications.join(',')}]; ${live} live notification events`, services: ['notification', 'notification (SSE)'] };
   });
   await J.step('customer', 'download the receipt', '200 document for this parcel', async () => {
@@ -153,16 +156,16 @@ test('journey 1: register -> book -> dispatch -> deliver', async () => {
     expect(r.status, show(r)).toBe(200);
     return { actual: `200 ${r.headers['content-type']} ${String(r.headers['content-disposition'] ?? '')}`, services: ['pricing (receipts)', 'parcel'] };
   });
-  await J.step('admin', 'reports reflect the parcel', 'totals up by at least one; nothing partial', async () => {
+  await J.step('admin', 'reports count the delivered parcel', 'totalParcels and deliveredParcels up by at least one; nothing partial', async () => {
     const k = await kpis();
     expect(k.totalParcels).toBeGreaterThan(kpi0.totalParcels);
+    expect(k.deliveredParcels).toBeGreaterThan(kpi0.deliveredParcels);
     expect(k.isPartial).toBe(false);
     return { actual: `totalParcels ${kpi0.totalParcels} -> ${k.totalParcels}; delivered ${kpi0.deliveredParcels} -> ${k.deliveredParcels}`, services: ['reporting'] };
   });
 });
 
 test('journey 1 reaches DELIVERED', async () => {
-  test.fail(true, 'D11 (P1): no OTP delivery channel, so the recipient never gets the code');
   const r = await call('GET', `/api/v1/parcels/${p.id}`, { token: customer.token, actor: customer.name });
   expect(String(data(r).status).toLowerCase()).toBe('delivered');
 });

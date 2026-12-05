@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { call, data, show } from '../../src/api';
 import { newUser, seed, type Actor } from '../../src/actors';
-import { book, inUnassignedQueue, jobFor, readyCourier, status, until } from '../../src/lifecycle';
+import { book, deliver, inUnassignedQueue, jobFor, readyCourier, status, until } from '../../src/lifecycle';
 import { Journey, describe, view } from '../../src/journey';
 
 test.describe.configure({ mode: 'serial' });
@@ -49,7 +49,11 @@ test('journey 4: decline, expiry, race, unavailable courier', async () => {
     for (const s of ['picked_up', 'in_transit', 'out_for_delivery']) expect((await status(c2, p.id, s)).status).toBeLessThan(300);
     return { actual: (await view(p.trackingNumber, p.id, customer, d1)).parcel, services: ['parcel'] };
   });
-  J.blocked('courier 2', 'complete delivery', 'DELIVERED', 'D11');
+  await J.step('courier 2', 'complete delivery with the emailed OTP and a photo', 'DELIVERED', async () => {
+    const res = await deliver(c2, p, customer.email);
+    const v = await until('delivered', async () => { const x = await view(p.trackingNumber, p.id, customer, d1); return x.parcel === 'delivered' ? x : undefined; });
+    return { actual: `code emailed to ${res.receipt.destinationMasked}; ${describe(v)}`, services: ['parcel', 'mailpit', 'tracking'] };
+  });
 
   const pe = await book(customer, 'j4-expire');
   const je = await jobFor(d1, pe.trackingNumber);

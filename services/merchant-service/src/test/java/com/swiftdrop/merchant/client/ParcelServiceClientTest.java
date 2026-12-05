@@ -72,10 +72,23 @@ class ParcelServiceClientTest {
         assertThat(ServiceZones.codeFor("", "")).isEqualTo("ZONE_WP_COLOMBO");
     }
 
+    @Test
+    void recipientEmailIsForwardedOnlyWhenGiven() throws Exception {
+        AtomicReference<String> captured = new AtomicReference<>();
+        ParcelServiceClient client = clientAnswering(201,
+                "{\"id\":\"prc_1\",\"trackingNumber\":\"SWF-2026-1\",\"status\":\"CREATED\",\"totalFee\":450}", captured);
+        client.bookParcel("42c7e74e-3bf3-45fb-8423-6818000b32bf", "Alice", "+94770000000", "Drop St, Galle",
+                "Pickup St, Colombo", "Shoes", new BigDecimal("1.5"), "STANDARD", false, "COD",
+                "ZONE_WP_COLOMBO", "ZONE_SP_GALLE", "alice@example.test");
+        assertThat(captured.get()).contains("\"recipientEmail\":\"alice@example.test\"");
+        book(client);
+        assertThat(captured.get()).doesNotContain("recipientEmail");
+    }
+
     private static ParcelServiceClient.BookParcelResult book(ParcelServiceClient client) {
         return client.bookParcel("42c7e74e-3bf3-45fb-8423-6818000b32bf", "Alice", "+94770000000", "Drop St, Galle",
                 "Pickup St, Colombo", "Shoes", new BigDecimal("1.5"), "STANDARD", false, "COD",
-                "ZONE_WP_COLOMBO", "ZONE_SP_GALLE");
+                "ZONE_WP_COLOMBO", "ZONE_SP_GALLE", null);
     }
 
     private ParcelServiceClient clientAnswering(int status, String response, AtomicReference<String> captured) throws IOException {

@@ -130,7 +130,8 @@ public class MerchantOrderService {
                 request.getEffectiveFragile(),
                 request.getEffectivePaymentMethod(),
                 ServiceZones.codeFor(request.getEffectivePickupDistrict(), request.getEffectivePickupCity()),
-                ServiceZones.codeFor(request.getEffectiveDeliveryDistrict(), request.getEffectiveDeliveryCity())
+                ServiceZones.codeFor(request.getEffectiveDeliveryDistrict(), request.getEffectiveDeliveryCity()),
+                request.getEffectiveRecipientEmail()
         );
         // Parcel-service prices the booking with pricing-service; its fee is the authoritative one.
         BigDecimal calculatedFee = bookResult.totalFee();

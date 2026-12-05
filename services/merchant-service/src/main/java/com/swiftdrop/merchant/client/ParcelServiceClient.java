@@ -75,7 +75,8 @@ public class ParcelServiceClient {
             Boolean fragile,
             String paymentMethod,
             String fromZoneCode,
-            String toZoneCode
+            String toZoneCode,
+            String recipientEmail
     ) {
         Map<String, Object> request = new HashMap<>();
         request.put("recipientName", recipientName);
@@ -89,6 +90,9 @@ public class ParcelServiceClient {
         request.put("paymentMethod", paymentMethod != null ? paymentMethod : "COD");
         request.put("fromZoneCode", fromZoneCode);
         request.put("toZoneCode", toZoneCode);
+        if (recipientEmail != null && !recipientEmail.isBlank()) {
+            request.put("recipientEmail", recipientEmail);
+        }
 
         Map<?, ?> response;
         try {

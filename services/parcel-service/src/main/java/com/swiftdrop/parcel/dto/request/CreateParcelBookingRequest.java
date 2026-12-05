@@ -1,7 +1,9 @@
 package com.swiftdrop.parcel.dto.request;
 
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
@@ -42,6 +44,10 @@ public record CreateParcelBookingRequest(
 
         String toZoneCode,
 
-        String deliveryType
+        String deliveryType,
+
+        @Email(message = "Recipient email must be a valid email address")
+        @Size(max = 254, message = "Recipient email must be at most 254 characters")
+        String recipientEmail
 ) {
 }
