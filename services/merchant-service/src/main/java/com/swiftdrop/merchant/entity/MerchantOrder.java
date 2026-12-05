@@ -29,6 +29,14 @@ public class MerchantOrder {
     @Column(name = "status", nullable = false, length = 50)
     private String status = "CREATED";
 
+    /** When the parcel event behind the current status happened (D22). */
+    @Column(name = "status_updated_at")
+    private Instant statusUpdatedAt;
+
+    /** The parcel event that set the current status; a redelivery of it changes nothing. */
+    @Column(name = "last_status_event_id", length = 100)
+    private String lastStatusEventId;
+
     @Column(name = "recipient_name", nullable = false)
     private String recipientName;
 
@@ -164,6 +172,22 @@ public class MerchantOrder {
 
     public void setParcelId(String parcelId) {
         this.parcelId = parcelId;
+    }
+
+    public Instant getStatusUpdatedAt() {
+        return statusUpdatedAt;
+    }
+
+    public void setStatusUpdatedAt(Instant statusUpdatedAt) {
+        this.statusUpdatedAt = statusUpdatedAt;
+    }
+
+    public String getLastStatusEventId() {
+        return lastStatusEventId;
+    }
+
+    public void setLastStatusEventId(String lastStatusEventId) {
+        this.lastStatusEventId = lastStatusEventId;
     }
 
     public String getStatus() {

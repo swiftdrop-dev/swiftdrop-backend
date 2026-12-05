@@ -10,6 +10,7 @@ import com.swiftdrop.merchant.entity.enums.WebhookEventType;
 import com.swiftdrop.merchant.repository.MerchantRepository;
 import com.swiftdrop.merchant.repository.WebhookDeliveryRepository;
 import com.swiftdrop.merchant.repository.WebhookEndpointRepository;
+import com.swiftdrop.merchant.service.MerchantOrderStatusSync;
 import com.swiftdrop.merchant.service.webhook.WebhookDispatcherService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,13 +38,16 @@ public class MerchantWebhookEventConsumer {
     private final WebhookDeliveryRepository deliveryRepository;
     private final WebhookDispatcherService dispatcherService;
     private final ObjectMapper objectMapper;
+    private final MerchantOrderStatusSync orderStatusSync;
 
     public MerchantWebhookEventConsumer(
             MerchantRepository merchantRepository,
             WebhookEndpointRepository endpointRepository,
             WebhookDeliveryRepository deliveryRepository,
             WebhookDispatcherService dispatcherService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            MerchantOrderStatusSync orderStatusSync) {
+        this.orderStatusSync = orderStatusSync;
         this.merchantRepository = merchantRepository;
         this.endpointRepository = endpointRepository;
         this.deliveryRepository = deliveryRepository;
@@ -101,6 +105,9 @@ public class MerchantWebhookEventConsumer {
         if (parcelId == null || parcelId.isBlank()) {
             parcelId = trackingNumber;
         }
+
+        // D22: the merchant order follows its parcel, whether or not the merchant has webhook endpoints.
+        orderStatusSync.apply(payload);
 
         // Match to a registered merchant
         Optional<Merchant> merchantOpt = resolveMerchant(payload);

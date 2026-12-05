@@ -47,6 +47,9 @@ class MerchantWebhookEventConsumerTest {
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
 
+    @Mock
+    private com.swiftdrop.merchant.service.MerchantOrderStatusSync orderStatusSync;
+
     @InjectMocks
     private MerchantWebhookEventConsumer consumer;
 
@@ -231,5 +234,14 @@ class MerchantWebhookEventConsumerTest {
                 "merchantId", merchantId.toString()
         );
         assertThrows(AmqpRejectAndDontRequeueException.class, () -> consumer.handleLifecycleEvent(messageMissingTracking));
+    }
+
+    @Test
+    void theOrderStatusFollowsTheParcelEvenWithoutWebhookEndpoints() {
+        String message = "{\"eventId\":\"ev-1\",\"eventType\":\"PARCEL_OUT_FOR_DELIVERY\",\"status\":\"out_for_delivery\","
+                + "\"parcelId\":\"p-1\",\"trackingNumber\":\"SWF-1\",\"occurredAt\":\"2026-12-05T10:00:00Z\"}";
+        consumer.handleLifecycleEvent(message);
+        org.mockito.Mockito.verify(orderStatusSync).apply(org.mockito.ArgumentMatchers.argThat(m ->
+                "out_for_delivery".equals(m.get("status")) && "p-1".equals(m.get("parcelId"))));
     }
 }

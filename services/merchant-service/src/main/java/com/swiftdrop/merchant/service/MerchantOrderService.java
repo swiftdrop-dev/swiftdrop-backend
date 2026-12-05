@@ -155,7 +155,9 @@ public class MerchantOrderService {
                 : "ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         order.setTrackingNumber(bookResult.trackingNumber());
         order.setParcelId(bookResult.parcelId());
-        order.setStatus(bookResult.status());
+        // Same vocabulary as the status updates that follow (D22); a new booking has not started yet.
+        order.setStatus(MerchantOrderStatusSync.orderStatusFor(bookResult.status(), null).orElse("PENDING"));
+        order.setStatusUpdatedAt(java.time.Instant.now());
         order.setRecipientName(request.getEffectiveRecipientName());
         order.setRecipientPhone(request.getEffectiveRecipientPhone());
         order.setRecipientAddress(request.getEffectiveDeliveryAddress());
