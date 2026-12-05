@@ -44,7 +44,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - ${SWIFTDROP_POSTGRES_VOLUME:-postgres_data}:/var/lib/postgresql/data
       - ./docker/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-postgres}"]
@@ -531,6 +531,9 @@ services:
 
 volumes:
   postgres_data:
+    driver: local
+  # Separate database for the E2E suite (swiftdrop-e2e/scripts/stack-local.sh).
+  postgres_e2e_data:
     driver: local
 
 networks:
