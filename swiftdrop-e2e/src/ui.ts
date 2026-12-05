@@ -154,7 +154,7 @@ export async function courierStatus(page: Page, trackingNumber: string, option: 
 }
 
 const TIMELINE: Record<string, string> = { pending: 'Booking Confirmed', assigned: 'Courier Assigned', picked_up: 'Package Picked Up',
-  in_transit: 'In Transit', out_for_delivery: 'Out for Delivery', failed: 'Delivery Failed', returned: 'Returned' };
+  in_transit: 'In Transit', out_for_delivery: 'Out for Delivery', delivered: 'Delivered', failed: 'Delivery Failed', returned: 'Returned to Sender' };
 
 /** Customer's My Parcels detail: the timeline's current (active) step shows this status, without a reload. */
 export async function timelineShows(page: Page, status: string, timeout = 20_000) {
@@ -165,13 +165,19 @@ export async function timelineShows(page: Page, status: string, timeout = 20_000
 /** The status badge on the parcel's row in the My Parcels list. */
 export const rowBadge = (page: Page, trackingNumber: string) => page.locator('tr', { hasText: trackingNumber }).locator('.badge').first().innerText();
 
-/** What the customer's timeline marks: the current step and the completed ones. */
+/** What the customer's timeline marks: the current step, the completed ones and the exceptions (failed, returned). */
 export async function timelineState(page: Page) {
   return {
     active: (await page.locator('.timeline-item', { has: page.locator('.timeline-icon.active') }).locator('.timeline-title').allInnerTexts()),
     done: (await page.locator('.timeline-item', { has: page.locator('.timeline-icon.done') }).locator('.timeline-title').allInnerTexts()),
+    failed: (await page.locator('.timeline-item', { has: page.locator('.timeline-icon.failed') }).locator('.timeline-title').allInnerTexts()),
     steps: await page.locator('.timeline-title').allInnerTexts(),
   };
+}
+
+/** Waits until the customer's timeline shows exactly these steps, in order (live, without a reload). */
+export async function timelineSteps(page: Page, steps: string[], timeout = 20_000) {
+  await expect(page.locator('.timeline-title'), `timeline steps ${steps.join(' → ')}`).toHaveText(steps, { timeout });
 }
 
 /** In-app navigation like a user: sidebar link when there is one (keeps the single live stream), else a page load. */

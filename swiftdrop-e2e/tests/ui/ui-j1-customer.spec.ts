@@ -3,8 +3,8 @@ import { call, data } from '../../src/api';
 import { newUser, seed } from '../../src/actors';
 import { tag, tagEmail } from '../../src/env';
 import { describe, Journey, view } from '../../src/journey';
-import { acceptViaApi, deliver, readyCourier, until } from '../../src/lifecycle';
-import { COURIER_CONTEXT, courierAccept, courierProofOfDelivery, courierQueueShows, courierStatus, dispatcherAssign, rolePage, rowBadge, settle, shot, timelineShows, timelineState, uiLogin, visibleMockMarkers } from '../../src/ui';
+import { readyCourier, until } from '../../src/lifecycle';
+import { COURIER_CONTEXT, courierAccept, courierProofOfDelivery, courierQueueShows, courierStatus, dispatcherAssign, navTo, rolePage, rowBadge, settle, shot, timelineShows, timelineState, timelineSteps, uiLogin, visibleMockMarkers } from '../../src/ui';
 
 // UI journey 1: customer registers and books in the browser, dispatcher assigns and courier works the parcel in their
 // own browsers, while the customer's My Parcels page follows along live. The courier completes delivery with the code
@@ -102,36 +102,24 @@ test('UI journey 1: customer books, dispatcher assigns, courier delivers, custom
       await uiLogin(cour.page, courierApi);
       const res = await courierAccept(cour.page, tn);
       await shot(cour.page, 'ui-j1-06-accept-clicked');
-      let defect: string | undefined, note = 'accepted in the UI';
-      if (res.status >= 400) {
-        // D28: the UI sends {decision:'ACCEPT'}; dispatch-service requires {accept:true}. Accept via the API to go on.
-        defect = 'D28';
-        note = `UI accept -> ${res.status} ${res.body.slice(0, 90)}; accepted via the API to continue`;
-        cour.problems.splice(0, cour.problems.length, ...cour.problems.filter((x) => !/\/decision/.test(x)));
-        await acceptViaApi(courierApi, dispatcherApi, tn);
-      }
+      expect(res.status, `accept in the UI (D28): ${res.body}`).toBeLessThan(300);
+      expect(res.sent).toEqual({ accept: true });
       await courierQueueShows(cour.page, tn);
       await shot(cour.page, 'ui-j1-06-accepted');
       await timelineShows(cust.page, 'assigned');
-      return { actual: `${note}; customer timeline shows Courier Assigned live`, services: ['frontend', 'dispatch', 'parcel', 'tracking (SSE)'], defect };
+      return { actual: 'accepted in the UI; customer timeline shows Courier Assigned live', services: ['frontend', 'dispatch', 'parcel', 'tracking (SSE)'] };
     });
 
     for (const [option, st] of [['Mark Picked Up', 'picked_up'], ['In Transit', 'in_transit'], ['Out for Delivery', 'out_for_delivery']]) {
       await j.step('courier', `Manage delivery → ${option}`, `customer's timeline moves to ${st} live; parcel, tracking and notification updated`, async () => {
         await courierStatus(cour.page, tn, option);
-        let defect: string | undefined, seen = '';
-        if (st === 'out_for_delivery') {
-          // D30: StatusTimeline has no Out for Delivery step, so the stream's update leaves no step current or done.
-          const v0 = await until('tracking reports out_for_delivery', async () => ((await view(tn, parcelId, customer, dispatcherApi)).tracking === 'out_for_delivery' ? true : undefined));
-          await cust.page.waitForTimeout(3000);
-          const t = await timelineState(cust.page);
-          seen = `customer timeline: current [${t.active.join(',')}], done [${t.done.join(',')}], steps [${t.steps.join(', ')}]; `;
-          if (!t.active.includes('Out for Delivery')) defect = 'D30';
-          void v0;
-        } else await timelineShows(cust.page, st);
+        // D30: every state, Out for Delivery included, shows on the live timeline.
+        await timelineShows(cust.page, st);
+        const t = await timelineState(cust.page);
+        const seen = `customer timeline: current [${t.active.join(',')}], done [${t.done.join(',')}]; `;
         await shot(cust.page, `ui-j1-07-${st}`);
         const v = await view(tn, parcelId, customer, dispatcherApi);
-        return { actual: seen + describe(v), defect, services: ['frontend', 'parcel', 'tracking', 'notification'] };
+        return { actual: seen + describe(v), services: ['frontend', 'parcel', 'tracking', 'notification'] };
       });
     }
 
@@ -152,21 +140,21 @@ test('UI journey 1: customer books, dispatcher assigns, courier delivers, custom
     });
 
     await j.step('courier + customer', 'Proof of Delivery: request OTP, enter the code the customer got by email, photo, Complete', 'DELIVERED; customer timeline shows it live', async () => {
+      // The customer goes back from Notifications to the parcel and keeps it open while the courier is at the door.
+      await navTo(cust.page, '/customer/parcels');
+      await cust.page.locator('tr', { hasText: tn }).getByRole('button', { name: 'Track' }).click();
+      await timelineShows(cust.page, 'out_for_delivery');
       const res = await courierProofOfDelivery(cour.page, tn, email);
       await shot(cour.page, 'ui-j1-09-proof-of-delivery');
-      let defect: string | undefined, note = `delivered in the browser; code emailed ("${res.subject}")`;
-      if (res.blocked) {
-        // D37: the page enables OTP, photo and completion only for in_transit; the API also allows out_for_delivery.
-        defect = 'D37';
-        note = `page shows status "${res.status}" and keeps Request OTP disabled; delivered with the emailed code via the API to continue`;
-        await deliver(courierApi, { id: parcelId, trackingNumber: tn }, email);
-      }
+      // D37 is fixed: the page offers proof of delivery for out_for_delivery, so there is no API fallback any more.
+      expect(res.blocked, `Proof of Delivery offered for status "${res.status}"`).toBe(false);
       const v = await until('delivered', async () => { const x = await view(tn, parcelId, customer, dispatcherApi); return x.parcel === 'delivered' && x.tracking === 'delivered' ? x : undefined; });
-      await cust.page.waitForTimeout(3000);
+      // D30: the live timeline ends with Delivered, completed, after Out for Delivery.
+      await timelineSteps(cust.page, ['Booking Confirmed', 'Courier Assigned', 'Package Picked Up', 'In Transit', 'Out for Delivery', 'Delivered']);
       const t = await timelineState(cust.page);
+      expect(t.done).toContain('Delivered');
       await shot(cust.page, 'ui-j1-10-delivered');
-      if (!defect && !t.active.concat(t.done).some((x) => /Delivered/.test(x))) defect = 'D30';
-      return { actual: `${note}; customer timeline current [${t.active.join(',')}]; ${describe(v)}`, services: ['frontend', 'parcel', 'mailpit', 'tracking (SSE)'], defect };
+      return { actual: `delivered in the browser; code emailed ("${res.subject}"); customer timeline done [${t.done.join(', ')}]; ${describe(v)}`, services: ['frontend', 'parcel', 'mailpit', 'tracking (SSE)'] };
     });
 
     await j.step('all roles', 'no console errors, failed requests or sample data on any page visited', 'none', async () => {
