@@ -41,3 +41,34 @@ export function merchantOrder(label: string) {
     description: 'e2e merchant order', weightKg: 1.5, size: 'STANDARD', fragile: false, paymentMethod: 'COD',
   };
 }
+
+/** An approved merchant with an API key and (optionally) a webhook endpoint. Secrets stay in memory only. */
+export async function approvedMerchant(label: string, admin: Actor, hookUrl?: string) {
+  const { newUser } = await import('./actors');
+  const merchant = await newUser('merchant', label);
+  const merchantId: string = (await onboardMerchant(merchant, label)).id;
+  const ok = await call('POST', `/api/v1/merchants/admin/${merchantId}/approve`, { token: admin.token, actor: admin.name, body: { pricingTier: 'STANDARD' } });
+  expect(ok.status, `approve: ${show(ok)}`).toBeLessThan(300);
+  const key = await call('POST', `/api/v1/merchants/${merchantId}/credentials`, { token: merchant.token, actor: merchant.name, body: { label } });
+  expect(key.status, `api key: ${show(key)}`).toBe(201);
+  let secret = '', endpointId = '';
+  if (hookUrl) {
+    const h = await call('POST', `/api/v1/merchants/${merchantId}/webhooks`, { token: merchant.token, actor: merchant.name,
+      body: { url: hookUrl, description: tag(label), subscribedEvents: ['PARCEL_CREATED', 'PARCEL_ASSIGNED', 'PARCEL_PICKED_UP', 'PARCEL_IN_TRANSIT', 'PARCEL_OUT_FOR_DELIVERY', 'PARCEL_DELIVERED', 'PARCEL_DELIVERY_FAILED'] } });
+    expect(h.status, `webhook: ${show(h)}`).toBe(201);
+    secret = data(h).secret; endpointId = data(h).id;
+  }
+  return { merchant, merchantId, apiKey: data(key).rawApiKey as string, secret, endpointId };
+}
+
+/** A merchant order with structured addresses (Colombo -> Kandy), created with the API key. */
+export async function apiOrder(apiKey: string, label: string) {
+  const ref = tag(`order-${label}`);
+  const r = await call('POST', '/api/v1/merchants/orders', { headers: { 'X-API-Key': apiKey, 'Idempotency-Key': `idem-${ref}` }, actor: `api-key-${label}`, body: {
+    merchantOrderRef: ref, recipientName: tag(`recipient-${label}`), recipientPhone: '0771234567',
+    pickupAddress: { street: '45 Galle Rd', city: 'Colombo', district: 'Colombo', postalCode: '00300' },
+    deliveryAddress: { street: '12 Temple Rd', city: 'Kandy', district: 'Kandy', postalCode: '20000' },
+    description: 'e2e order', weightKg: 1.5, size: 'STANDARD', fragile: false, paymentMethod: 'COD' } });
+  expect(r.status, `order: ${show(r)}`).toBe(201);
+  return data(r) as { id: string; trackingNumber: string; parcelId: string; status: string };
+}
