@@ -12,6 +12,8 @@ export const RABBIT_MGMT_URL = process.env.RABBIT_MGMT_URL?.replace(/\/$/, '');
 
 /** Tag for every record a run creates, so it can be found (and cleaned up) later. */
 export const RUN_ID = process.env.E2E_RUN_ID ?? new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+// Pin it for the worker processes Playwright starts later, so one run writes one artifacts folder.
+process.env.E2E_RUN_ID = RUN_ID;
 export const tag = (name: string) => `e2e-${RUN_ID}-${name}`;
 export const tagEmail = (name: string) => `${tag(name)}@e2e.swiftdrop.test`;
 

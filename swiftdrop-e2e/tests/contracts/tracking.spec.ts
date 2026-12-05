@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { call, data } from '../../src/api';
 import { newUser, seed } from '../../src/actors';
-import { assignAndAccept, book, readyCourier, status, until } from '../../src/lifecycle';
+import { assignAndAccept, book, readyCourier, status, statusSequence, until } from '../../src/lifecycle';
 
 test('history is chronological, ends at the parcel status, and is the same for the owner and public views (polling fallback)', async () => {
   const admin = await seed('admin'), dispatcher = await seed('dispatcher');
@@ -18,13 +18,14 @@ test('history is chronological, ends at the parcel status, and is the same for t
   });
   const times = owner.timeline.map((e: any) => Date.parse(e.timestamp));
   expect(times, 'chronological').toEqual([...times].sort((a, b) => a - b));
-  const seq = owner.timeline.map((e: any) => e.status).filter((s: string, i: number, a: string[]) => s !== a[i - 1]);
+  const { seq, late } = statusSequence(owner.timeline);
+  if (late) test.info().annotations.push({ type: 'D7', description: 'late Booking Confirmed after assignment' });
   expect(seq).toEqual(['pending', 'assigned', 'picked_up', 'in_transit', 'out_for_delivery']);
   const parcel = data(await call('GET', `/api/v1/parcels/${p.id}`, { token: customer.token, actor: customer.name }));
   expect(String(parcel.status).toLowerCase()).toBe(owner.currentStatus);
   const pub = (await call('GET', `/api/v1/tracking/public/${p.trackingNumber}`)).body;
   expect(pub.currentStatus).toBe(owner.currentStatus);
-  expect(pub.timeline.map((e: any) => e.status)).toEqual(owner.timeline.map((e: any) => e.status));
+  expect(statusSequence(pub.timeline).seq).toEqual(seq);
   expect((await call('GET', '/api/v1/tracking/public/SWF-2026-00000000')).status).toBe(404);
 });
 

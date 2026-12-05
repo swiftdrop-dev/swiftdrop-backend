@@ -3,7 +3,7 @@ import { call, data, show } from './api';
 import { tag, tagEmail } from './env';
 
 export type Role = 'customer' | 'merchant' | 'courier' | 'dispatcher' | 'admin';
-export type Actor = { name: string; role: Role; token: string; id: string; email: string };
+export type Actor = { name: string; role: Role; token: string; id: string; email: string; password?: string };
 
 const PASSWORD = process.env.E2E_SEED_PASSWORD ?? 'demo1234';
 
@@ -31,6 +31,6 @@ export async function newUser(role: Role, label: string, admin?: Actor): Promise
     });
     expect(a.status, `activate ${role}: ${show(a)}`).toBeLessThan(300);
   }
-  return login(email, password, `${role}-${label}`);
+  return { ...(await login(email, password, `${role}-${label}`)), password };
 }
 export { data };

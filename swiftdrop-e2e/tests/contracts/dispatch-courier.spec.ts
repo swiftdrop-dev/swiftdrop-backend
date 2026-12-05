@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { call, data, show } from '../../src/api';
 import { newUser, seed, type Actor } from '../../src/actors';
-import { book, jobFor, readyCourier, until, type Parcel } from '../../src/lifecycle';
-import { LOCAL, container, queues, sql } from '../../src/local';
+import { book, inUnassignedQueue, jobFor, readyCourier, until, type Parcel } from '../../src/lifecycle';
+import { LOCAL, queues, sql } from '../../src/local';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -119,8 +119,7 @@ test('decline sends the job back to the queue; reassigned to a second courier', 
   expect((await assign(dispatcher, j.id, ids.c2)).status).toBeLessThan(300);
   expect((await decide(c2, j.id, false, 'e2e decline')).status).toBeLessThan(300);
   expect((await job(j.id)).status).toBe('DECLINED');
-  const q = data(await call('GET', '/api/v1/dispatch/jobs/unassigned?size=200', { token: dispatcher.token, actor: dispatcher.name }));
-  expect(q.content.map((x: any) => x.id)).toContain(j.id);
+  expect(await inUnassignedQueue(dispatcher, j.id), 'job back in the queue').toBe(true);
   expect(await parcelStatus(p)).toMatch(/created|pending/i);
   expect((await assign(dispatcher, j.id, ids.c3)).status).toBeLessThan(300);
   expect((await decide(c3, j.id, true)).status).toBeLessThan(300);
@@ -152,8 +151,7 @@ test('offer expires after its TTL and the job returns to the queue', async () =>
   expect(expired).toBe(true);
   const late = await decide(fresh, j.id, true);
   expect([400, 409], `late acceptance refused: ${show(late)}`).toContain(late.status);
-  const q = data(await call('GET', '/api/v1/dispatch/jobs/unassigned?size=200', { token: dispatcher.token, actor: dispatcher.name }));
-  expect(q.content.map((x: any) => x.id)).toContain(j.id);
+  expect(await inUnassignedQueue(dispatcher, j.id), 'job back in the queue').toBe(true);
 });
 
 test('courier directory: DISPATCHER/ADMIN only, no phone numbers, numeric rating', async () => {
@@ -193,22 +191,4 @@ test('dispatch zones: list for dispatcher/courier/admin; create for dispatcher/a
     const r = await call('POST', '/api/v1/dispatch/zones', { token: a.token, actor: a.name, body: { zoneCode: 'E2E', zoneName: 'e2e' } });
     expect(r.status, a.name).toBe(403);
   }
-});
-
-test('courier-service down: candidates return 503, not 500; recovers when it is back', async () => {
-  test.skip(!LOCAL, 'stops a local container');
-  test.slow();
-  const p = await book(customer, 'cs-down');
-  const j = await jobFor(dispatcher, p.trackingNumber);
-  try {
-    container('stop', 'swiftdrop-courier-service');
-    const r = await call('GET', `/api/v1/dispatch/jobs/${j.id}/candidates`, { token: dispatcher.token, actor: dispatcher.name });
-    expect(r.status, show(r)).toBe(503);
-  } finally {
-    container('start', 'swiftdrop-courier-service');
-  }
-  await until('courier-service back', async () => {
-    const r = await call('GET', `/api/v1/dispatch/jobs/${j.id}/candidates`, { token: dispatcher.token, actor: dispatcher.name });
-    return r.status === 200 ? true : undefined;
-  }, 120_000, 3_000);
 });

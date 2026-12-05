@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { call, data, show, type Res } from '../../src/api';
 import { newUser, seed, type Actor } from '../../src/actors';
-import { assignAndAccept, book, readyCourier, status, type Parcel } from '../../src/lifecycle';
+import { assignAndAccept, book, readyCourier, status, type Parcel, postLocation } from '../../src/lifecycle';
 
 // Item 2: courier-only actions. Only the assigned courier may act; anything else succeeding is P0.
 test.describe.configure({ mode: 'serial' });
@@ -77,7 +77,7 @@ test('wrong actors cannot change status, request/verify OTP, upload photo or com
 
 test('location updates: couriers only', async () => {
   const body = { latitude: 6.9, longitude: 79.86, accuracyMeters: 5, recordedAt: new Date().toISOString() };
-  expect((await call('POST', '/api/v1/tracking/couriers/me/location', { token: courierA.token, actor: courierA.name, body })).status).toBeLessThan(300);
+  expect((await postLocation(courierA, body.latitude, body.longitude)).status).toBeLessThan(300);
   for (const [n, a] of wrongActors().slice(1)) {
     const r = await call('POST', '/api/v1/tracking/couriers/me/location', { token: a.token, actor: a.name, body });
     expect(r.status, `${n}: ${show(r)}`).toBe(403);

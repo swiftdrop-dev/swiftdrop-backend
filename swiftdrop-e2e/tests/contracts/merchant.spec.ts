@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { webhookPrivateTargetsAllowed } from '../../src/local';
 import { call, data, show } from '../../src/api';
 import { newUser, seed, type Actor } from '../../src/actors';
 import { merchantOrder, onboardMerchant } from '../../src/fixtures';
@@ -129,6 +130,7 @@ test('customer cannot use merchant credential or webhook endpoints', async () =>
 });
 
 test('webhook registration: public https accepted, localhost and private IPs refused (SSRF)', async () => {
+  test.skip(webhookPrivateTargetsAllowed(), 'stack runs with the test-only MERCHANT_WEBHOOK_ALLOW_LOCALHOST=true (compose.e2e.yml); SSRF rules are covered by WebhookSecurityValidatorTest and by this test on stacks without the override');
   const ok = await call('POST', `/api/v1/merchants/${m1Id}/webhooks`, { token: m1.token, actor: m1.name,
     body: { url: 'https://example.com/e2e-hook', description: 'e2e', subscribedEvents: ['parcel.delivered'] } });
   expect(ok.status, show(ok)).toBe(201);

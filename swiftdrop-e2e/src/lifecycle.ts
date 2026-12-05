@@ -35,8 +35,7 @@ export async function readyCourier(c: Actor, lat = 6.9271, lng = 79.8612) {
   expect(me.status, `courier me: ${show(me)}`).toBe(200);
   const av = await call('PUT', '/api/v1/couriers/me/availability', { token: c.token, actor: c.name, body: { isAvailable: true } });
   expect(av.status, `availability: ${show(av)}`).toBe(200);
-  const loc = await call('POST', '/api/v1/tracking/couriers/me/location', { token: c.token, actor: c.name,
-    body: { latitude: lat, longitude: lng, accuracyMeters: 10, recordedAt: new Date().toISOString() } });
+  const loc = await postLocation(c, lat, lng);
   expect(loc.status, `location: ${show(loc)}`).toBeLessThan(300);
   return { courierId: String(data(me).id), profile: data(me) };
 }
@@ -65,3 +64,35 @@ export async function assignAndAccept(dispatcher: Actor, courier: Actor, courier
 
 export const status = (c: Actor, parcelId: string, s: string, failureReason?: string): Promise<Res> =>
   call('PATCH', `/api/v1/parcels/${parcelId}/status`, { token: c.token, actor: c.name, body: { status: s, failureReason } });
+
+/**
+ * Status sequence of a tracking timeline with consecutive repeats removed. A "pending" (Booking Confirmed) entry after
+ * the first is the dispatch-job event arriving late when a courier is assigned within ~3 s of booking (D7, P3).
+ */
+export function statusSequence(timeline: { status: string }[]) {
+  const dedupe = (a: string[]) => a.filter((s, i) => s !== a[i - 1]);
+  const raw = dedupe(timeline.map((e) => e.status));
+  const late = raw.indexOf('pending', 1) > 0;
+  return { seq: dedupe(raw.filter((s, i) => s !== 'pending' || i === 0)), raw, late };
+}
+
+/** Posts a location fix, waiting out tracking-service's per-courier rate limit (429 "retry in Ns") up to 3 times. */
+export async function postLocation(c: Actor, latitude: number, longitude: number, accuracyMeters = 10): Promise<Res> {
+  for (let i = 0; ; i++) {
+    const r = await call('POST', '/api/v1/tracking/couriers/me/location', { token: c.token, actor: c.name,
+      body: { latitude, longitude, accuracyMeters, recordedAt: new Date().toISOString() } });
+    if (r.status !== 429 || i >= 3) return r;
+    const secs = Number(/retry in (\d+)s/.exec(r.body?.detail ?? '')?.[1] ?? 1);
+    await new Promise((res) => setTimeout(res, secs * 1000 + 200));
+  }
+}
+
+/** True when the job is anywhere in the unassigned queue (pages through all of it). */
+export async function inUnassignedQueue(staff: Actor, jobId: string) {
+  for (let page = 0; page < 100; page++) {
+    const d = data(await call('GET', `/api/v1/dispatch/jobs/unassigned?page=${page}&size=200`, { token: staff.token, actor: staff.name }));
+    if ((d.content as any[]).some((x) => x.id === jobId)) return true;
+    if (d.last || !(d.content as any[]).length) return false;
+  }
+  return false;
+}

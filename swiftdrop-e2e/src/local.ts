@@ -39,3 +39,14 @@ export function container(action: 'stop' | 'start', name: string) {
   if (!LOCAL) throw new Error('container() is only available against the local stack');
   docker([action, name]);
 }
+
+/**
+ * True when merchant-service runs with the test-only `MERCHANT_WEBHOOK_ALLOW_LOCALHOST=true` (compose.e2e.yml), which
+ * turns off its private-address (SSRF) checks so webhooks can reach the harness receiver. Elsewhere set
+ * E2E_WEBHOOK_PRIVATE_ALLOWED=1 if the target stack does the same.
+ */
+export function webhookPrivateTargetsAllowed(): boolean {
+  if (process.env.E2E_WEBHOOK_PRIVATE_ALLOWED) return process.env.E2E_WEBHOOK_PRIVATE_ALLOWED === '1';
+  if (!LOCAL) return false;
+  try { return docker(['exec', 'swiftdrop-merchant-service', 'printenv', 'MERCHANT_WEBHOOK_ALLOW_LOCALHOST']) === 'true'; } catch { return false; }
+}
