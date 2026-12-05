@@ -112,7 +112,7 @@ test('UI journey 2: merchant onboarding, approval, API key, webhook, order', asy
       await expect(reveal).toBeVisible({ timeout: 15_000 });
       apiKey = await reveal.inputValue();
       await m.page.screenshot({ path: `${UI_DIR}/ui-j2-05-key-masked.png`, mask: [reveal] });
-      const body = { merchantOrderRef: tag('order-ui-j2-api'), recipientName: tag('recipient-ui-j2'), recipientPhone: '0771234567',
+      const body = { merchantOrderRef: tag('order-ui-j2-api'), recipientName: tag('recipient-ui-j2'), recipientPhone: '0771234567', recipientEmail: tagEmail('recipient-ui-j2'),
         pickupAddress: { street: '45 Galle Rd', city: 'Colombo', district: 'Colombo' }, deliveryAddress: { street: '12 Temple Rd', city: 'Kandy', district: 'Kandy' },
         description: 'ui-j2 api order', weightKg: 1, size: 'STANDARD', fragile: false, paymentMethod: 'COD' };
       const h = { 'X-API-Key': apiKey, 'Idempotency-Key': `idem-${tag('ui-j2')}` };
@@ -155,6 +155,7 @@ test('UI journey 2: merchant onboarding, approval, API key, webhook, order', asy
       await label(m.page, 'Merchant order reference').fill(tag('order-ui-j2'));
       await label(m.page, 'Recipient name').fill(tag('recipient-ui-j2b'));
       await label(m.page, 'Recipient phone').fill('0779876543');
+      await label(m.page, 'Recipient email (delivery code is sent here)').fill(tagEmail('recipient-ui-j2b'));
       const pick = m.page.getByRole('region', { name: 'Pickup address' }), del = m.page.getByRole('region', { name: 'Delivery address' });
       await pick.getByLabel('Street', { exact: true }).fill('45 Galle Rd');
       await pick.getByLabel('City', { exact: true }).fill('Colombo');

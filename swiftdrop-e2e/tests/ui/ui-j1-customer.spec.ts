@@ -48,6 +48,8 @@ test('UI journey 1: customer books, dispatcher assigns, courier delivers, custom
       await p.locator('#pickupDistrict').selectOption('Colombo');
       await p.locator('#recipientName').fill(entered.recipientName);
       await p.locator('#recipientPhone').fill(entered.recipientPhone);
+      // The customer sends to themselves, so the delivery code lands in their own inbox.
+      await p.locator('#recipientEmail').fill(email);
       await p.locator('#deliveryStreet').fill(entered.street);
       await p.locator('#deliveryCity').fill(entered.city);
       await p.locator('#deliveryDistrict').selectOption(entered.district);

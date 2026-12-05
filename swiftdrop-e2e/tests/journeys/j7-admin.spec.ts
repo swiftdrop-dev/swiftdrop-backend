@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { call, data, show } from '../../src/api';
 import { login, newUser, seed } from '../../src/actors';
-import { tag } from '../../src/env';
+import { tag, tagEmail } from '../../src/env';
 import { apiOrder, approvedMerchant, onboardMerchant } from '../../src/fixtures';
 import { Journey } from '../../src/journey';
 
@@ -88,7 +88,7 @@ test('journey 7: users, zones and pricing, merchant review, reports, audit', asy
     await apiOrder(m.apiKey, 'j7-before');
     const r = await call('POST', `/api/v1/merchants/admin/${m.merchantId}/suspend?reason=e2e`, { token: admin.token, actor: admin.name });
     expect(r.status, show(r)).toBe(200);
-    const byKey = await call('POST', '/api/v1/merchants/orders', { headers: { 'X-API-Key': m.apiKey }, actor: 'suspended-key', body: { merchantOrderRef: tag('j7-after'), recipientName: 'x', recipientPhone: '0771234567', pickupAddressText: 'a', deliveryAddressText: 'b', weightKg: 1 } });
+    const byKey = await call('POST', '/api/v1/merchants/orders', { headers: { 'X-API-Key': m.apiKey }, actor: 'suspended-key', body: { merchantOrderRef: tag('j7-after'), recipientName: 'x', recipientPhone: '0771234567', recipientEmail: tagEmail('j7-after'), pickupAddressText: 'a', deliveryAddressText: 'b', weightKg: 1 } });
     expect([401, 403]).toContain(byKey.status);
     const audit = data(await call('GET', `/api/v1/merchants/admin/${m.merchantId}/audit-logs`, { token: admin.token, actor: admin.name }));
     const actions = ((audit.content ?? audit) as any[]).map((x) => x.action ?? x.eventType ?? x.type);

@@ -88,6 +88,7 @@ class CustomerParcelControllerTest {
                 {
                     "recipientName": "Kamal Perera",
                     "recipientPhone": "+94771234567",
+                    "recipientEmail": "kamal@example.test",
                     "recipientAddress": "45 Galle Road, Colombo 03",
                     "pickupAddress": "12 Warehouse Road, Colombo 10",
                     "description": "Fragile glassware",
@@ -149,6 +150,21 @@ class CustomerParcelControllerTest {
                                  "toZoneCode":"ZONE_CP_KANDY","recipientEmail":"not-an-email"}
                                 """))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
+    }
+
+    @Test
+    void bookingWithoutRecipientEmailIsRefusedWithAClearMessage() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/parcels")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"recipientName":"Kamal Perera","recipientPhone":"+94771234567","recipientAddress":"12 Temple Rd, Kandy",
+                                 "pickupAddress":"45 Galle Rd, Colombo","weightKg":2.5,"fromZoneCode":"ZONE_WP_COLOMBO",
+                                 "toZoneCode":"ZONE_CP_KANDY"}
+                                """))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("Recipient email is required")));
+        org.mockito.Mockito.verifyNoInteractions(parcelBookingService);
     }
 
     @Test
@@ -234,6 +250,7 @@ class CustomerParcelControllerTest {
                 {
                     "recipientName": "Kamal Perera",
                     "recipientPhone": "+94771234567",
+                    "recipientEmail": "kamal@example.test",
                     "recipientAddress": "45 Galle Road, Colombo 03",
                     "pickupAddress": "12 Warehouse Road, Colombo 10",
                     "description": "Electronics",

@@ -16,7 +16,7 @@ public class MerchantOrderCreateRequest {
     @jakarta.validation.Valid
     private MerchantRecipientRequest recipient;
 
-    /** Optional; the parcel's delivery code is emailed here (D11). */
+    /** Required (or recipient.email): the parcel's delivery code is emailed here. */
     @JsonAlias({"recipient_email", "receiverEmail"})
     @jakarta.validation.constraints.Email(message = "Recipient email must be a valid email address")
     @jakarta.validation.constraints.Size(max = 254, message = "Recipient email must be at most 254 characters")

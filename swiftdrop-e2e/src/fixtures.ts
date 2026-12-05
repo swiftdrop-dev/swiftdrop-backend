@@ -36,7 +36,7 @@ export async function onboardMerchant(m: Actor, label: string) {
 export function merchantOrder(label: string) {
   return {
     merchantOrderRef: tag(`order-${label}`),
-    recipientName: tag(`recipient-${label}`), recipientPhone: '0771234567',
+    recipientName: tag(`recipient-${label}`), recipientPhone: '0771234567', recipientEmail: tagEmail(`recipient-${label}`),
     pickupAddressText: '45 Galle Rd, Colombo 03', deliveryAddressText: '12 Temple Rd, Kandy',
     description: 'e2e merchant order', weightKg: 1.5, size: 'STANDARD', fragile: false, paymentMethod: 'COD',
   };
@@ -65,7 +65,7 @@ export async function approvedMerchant(label: string, admin: Actor, hookUrl?: st
 export async function apiOrder(apiKey: string, label: string) {
   const ref = tag(`order-${label}`);
   const r = await call('POST', '/api/v1/merchants/orders', { headers: { 'X-API-Key': apiKey, 'Idempotency-Key': `idem-${ref}` }, actor: `api-key-${label}`, body: {
-    merchantOrderRef: ref, recipientName: tag(`recipient-${label}`), recipientPhone: '0771234567',
+    merchantOrderRef: ref, recipientName: tag(`recipient-${label}`), recipientPhone: '0771234567', recipientEmail: tagEmail(`recipient-${label}`),
     pickupAddress: { street: '45 Galle Rd', city: 'Colombo', district: 'Colombo', postalCode: '00300' },
     deliveryAddress: { street: '12 Temple Rd', city: 'Kandy', district: 'Kandy', postalCode: '20000' },
     description: 'e2e order', weightKg: 1.5, size: 'STANDARD', fragile: false, paymentMethod: 'COD' } });

@@ -101,12 +101,18 @@ test.describe('parcel-service', () => {
   });
 
   test('booking validation: 400 on bad input, 401 anonymous', async () => {
-    for (const over of [{ recipientName: '' }, { recipientPhone: '' }, { weightKg: 0 }, { weightKg: -1 },
+    for (const over of [{ recipientName: '' }, { recipientPhone: '' }, { recipientEmail: '' }, { recipientEmail: undefined }, { recipientEmail: 'not-an-email' }, { weightKg: 0 }, { weightKg: -1 },
       { recipientAddress: '' }, { pickupAddress: '' }]) {
       const r = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body: booking('invalid', over) });
       expect(r.status, `${JSON.stringify(over)} -> ${show(r)}`).toBe(400);
     }
     expect((await call('POST', '/api/v1/parcels', { body: booking('anon') })).status).toBe(401);
+  });
+
+  test('a new booking needs the recipient email, and the 400 says why', async () => {
+    const r = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body: booking('no-email', { recipientEmail: undefined }) });
+    expect(r.status, show(r)).toBe(400);
+    expect(String(r.body?.message)).toMatch(/Recipient email is required: the delivery code is emailed to the recipient/);
   });
 
   test('D16: only customers can book customer parcels; merchants book through the order API', async () => {

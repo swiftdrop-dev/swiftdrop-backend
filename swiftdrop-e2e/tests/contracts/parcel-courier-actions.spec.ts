@@ -100,7 +100,7 @@ test('assigned courier: valid transition allowed, invalid transition refused, fa
 });
 
 // D11: the delivery OTP is emailed (Mailpit locally); the courier gets it only from the recipient.
-test('D11: OTP is emailed to the booking customer; wrong codes and bypass values are refused; the real code delivers', async () => {
+test('D11: OTP is emailed to the recipient email on the booking (here the customer themselves); wrong codes and bypass values are refused; the real code delivers', async () => {
   expect((await status(courierA, parcel.id, 'out_for_delivery')).status).toBe(200);
   const before = Date.now();
   const otp = await call('POST', `/api/v1/parcels/${parcel.id}/delivery-otp`, { token: courierA.token, actor: courierA.name });

@@ -126,6 +126,7 @@ class MerchantOrderServiceTest {
     @Test
     void shouldCreateOrderSuccessfullyAndSave() {
         MerchantOrderCreateRequest req = new MerchantOrderCreateRequest();
+        req.setRecipientEmail("alice@example.test");
         req.setMerchantOrderRef("ORD-999");
         req.setRecipient(new MerchantRecipientRequest("Alice", "+94770000000"));
         req.setPickupAddress(new MerchantOrderAddressRequest("Pickup St", "Colombo", "Colombo", "10000"));
@@ -160,6 +161,7 @@ class MerchantOrderServiceTest {
     @Test
     void shouldNotSaveAnOrderWhenParcelBookingFails() {
         MerchantOrderCreateRequest req = new MerchantOrderCreateRequest();
+        req.setRecipientEmail("alice@example.test");
         req.setMerchantOrderRef("ORD-DOWN");
         req.setWeightKg(BigDecimal.ONE);
         when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
@@ -196,6 +198,7 @@ class MerchantOrderServiceTest {
                 .thenReturn(Optional.of(existing));
 
         MerchantOrderCreateRequest req = new MerchantOrderCreateRequest();
+        req.setRecipientEmail("alice@example.test");
         req.setMerchantOrderRef("ORD-EXISTING");
         req.setWeightKg(BigDecimal.ONE);
 
@@ -208,10 +211,12 @@ class MerchantOrderServiceTest {
     @Test
     void shouldHandleBulkOrdersWithPartialFailures() {
         MerchantOrderCreateRequest req1 = new MerchantOrderCreateRequest();
+        req1.setRecipientEmail("alice@example.test");
         req1.setMerchantOrderRef("ORD-BULK-1");
         req1.setWeightKg(new BigDecimal("1.0"));
 
         MerchantOrderCreateRequest req2 = new MerchantOrderCreateRequest();
+        req2.setRecipientEmail("alice@example.test");
         req2.setMerchantOrderRef("ORD-BULK-2");
         req2.setWeightKg(new BigDecimal("2.0"));
 
@@ -312,5 +317,20 @@ class MerchantOrderServiceTest {
 
         assertThrows(ResourceNotFoundException.class, () ->
                 merchantOrderService.getOrder(approvedMerchant, "NON_EXIST"));
+    }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("A new order without a recipient email is refused before anything is booked")
+    void orderWithoutRecipientEmailIsRefused() {
+        MerchantOrderCreateRequest req = new MerchantOrderCreateRequest();
+        req.setMerchantOrderRef("NO-EMAIL-1");
+        req.setRecipient(new MerchantRecipientRequest("Alice", "+94770000000"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> merchantOrderService.createOrder(approvedMerchant, req, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("recipientEmail");
+        org.mockito.Mockito.verifyNoInteractions(parcelServiceClient);
+        req.setRecipient(new MerchantRecipientRequest("Alice", "+94770000000", "  "));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> merchantOrderService.createOrder(approvedMerchant, req, null))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

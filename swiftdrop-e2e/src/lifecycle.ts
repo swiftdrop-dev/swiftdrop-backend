@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { call, data, show, type Res } from './api';
-import { tag } from './env';
+import { tag, tagEmail } from './env';
 import type { Actor } from './actors';
 
 /** Polls until check returns a value (not undefined) or the timeout passes. */
@@ -15,7 +15,8 @@ export async function until<T>(what: string, fn: () => Promise<T | undefined>, t
 }
 
 export const booking = (label: string, over: Record<string, unknown> = {}) => ({
-  recipientName: tag(`recipient-${label}`), recipientPhone: '0771234567', recipientAddress: '12 Temple Rd, Kandy',
+  recipientName: tag(`recipient-${label}`), recipientPhone: '0771234567', recipientEmail: tagEmail(`recipient-${label}`),
+  recipientAddress: '12 Temple Rd, Kandy',
   pickupAddress: '45 Galle Rd, Colombo 03', description: tag(`parcel-${label}`), weightKg: 2.5, parcelSize: 'M',
   fragile: false, paymentMethod: 'CASH', fromZoneCode: 'ZONE_WP_COLOMBO', toZoneCode: 'ZONE_CP_KANDY',
   deliveryType: 'STANDARD', senderName: tag(`sender-${label}`), senderPhone: '0711234567', ...over,
@@ -23,8 +24,10 @@ export const booking = (label: string, over: Record<string, unknown> = {}) => ({
 
 export type Parcel = { id: string; trackingNumber: string; [k: string]: any };
 
+/** Books a parcel; unless `over` names another recipient email, the customer sends it to themselves (their inbox gets the code). */
 export async function book(customer: Actor, label: string, over: Record<string, unknown> = {}): Promise<Parcel> {
-  const r = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body: booking(label, over) });
+  const body = booking(label, { recipientEmail: customer.email, ...over });
+  const r = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body });
   expect(r.status, `book ${label}: ${show(r)}`).toBe(201);
   return data(r);
 }

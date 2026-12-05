@@ -46,6 +46,7 @@ public record CreateParcelBookingRequest(
 
         String deliveryType,
 
+        @jakarta.validation.constraints.NotBlank(message = "Recipient email is required: the delivery code is emailed to the recipient")
         @Email(message = "Recipient email must be a valid email address")
         @Size(max = 254, message = "Recipient email must be at most 254 characters")
         String recipientEmail

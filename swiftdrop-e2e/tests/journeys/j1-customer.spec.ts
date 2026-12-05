@@ -42,7 +42,7 @@ test('journey 1: register -> book -> dispatch -> deliver', async () => {
   });
   noteStream = await openStream('/api/v1/notifications/stream', customer.token);
   await J.step('customer', 'book the parcel', '201 CREATED, fee equals the estimate', async () => {
-    const r = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body: booking('j1', { weightKg: 2.5 }) });
+    const r = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body: booking('j1', { weightKg: 2.5, recipientEmail: customer.email }) });
     expect(r.status, show(r)).toBe(201);
     p = data(r);
     expect(p.status).toBe('CREATED');

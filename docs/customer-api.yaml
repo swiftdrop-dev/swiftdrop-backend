@@ -167,9 +167,10 @@ components:
     CreateBooking:
       type: object
       additionalProperties: false
-      required: [recipientName, recipientPhone, pickupAddress, recipientAddress, description, weight, size, paymentMethod]
+      required: [recipientName, recipientPhone, recipientEmail, pickupAddress, recipientAddress, description, weight, size, paymentMethod]
       properties:
         recipientName: {type: string, minLength: 1, maxLength: 100}
+        recipientEmail: {type: string, format: email, maxLength: 254, description: 'The delivery code (OTP) is emailed here; required for new bookings'}
         recipientPhone: {type: string, pattern: '^(?:0[1-9]\d{8}|\+94[1-9]\d{8})$'}
         pickupAddress: {$ref: '#/components/schemas/Address'}
         recipientAddress: {$ref: '#/components/schemas/Address'}

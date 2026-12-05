@@ -89,6 +89,17 @@ public class MerchantOrderService {
         throw new UnauthenticatedException("Authentication required: provide an X-API-Key or Bearer token");
     }
 
+    /**
+     * The recipient's email is required on every new order: the delivery code is emailed there, and without it
+     * the courier cannot complete the delivery. Idempotent replays of existing orders are not re-checked.
+     */
+    private static void requireRecipientEmail(MerchantOrderCreateRequest request) {
+        if (request.getEffectiveRecipientEmail() == null) {
+            throw new IllegalArgumentException("recipientEmail (or recipient.email) is required: the delivery code "
+                    + "is emailed to the recipient, and the parcel cannot be delivered without it");
+        }
+    }
+
     private void verifyMerchantApproved(Merchant merchant) {
         if (merchant.getStatus() != MerchantStatus.APPROVED && merchant.getStatus() != MerchantStatus.ACTIVE) {
             throw new UnauthorizedException("Merchant account is not active or approved (current status: "
@@ -117,6 +128,7 @@ public class MerchantOrderService {
             }
         }
 
+        requireRecipientEmail(request);
         String senderId = merchant.getUserId() != null ? merchant.getUserId().toString() : merchant.getId().toString();
         ParcelServiceClient.BookParcelResult bookResult = parcelServiceClient.bookParcel(
                 senderId,
