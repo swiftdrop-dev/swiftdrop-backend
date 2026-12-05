@@ -4,7 +4,7 @@ import { newUser, login, seed, type Actor } from '../../src/actors';
 import { API_URL } from '../../src/env';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-import { booking, jobFor, readyCourier, status, statusSequence, until, type Parcel } from '../../src/lifecycle';
+import { booking, inUnassignedQueue, jobFor, readyCourier, status, statusSequence, until, type Parcel } from '../../src/lifecycle';
 import { openStream } from '../../src/sse';
 import { Journey, describe, view, type View } from '../../src/journey';
 
@@ -57,8 +57,9 @@ test('journey 1: register -> book -> dispatch -> deliver', async () => {
   });
   await J.step('dispatcher', 'find the job in the unassigned queue', 'job listed', async () => {
     const j = await jobFor(dispatcher, p.trackingNumber); jobId = j.id;
-    const q = data(await call('GET', '/api/v1/dispatch/jobs/unassigned?size=500', { token: dispatcher.token, actor: dispatcher.name }));
-    expect(q.content.map((x: any) => x.id)).toContain(jobId);
+    // The page size is capped server-side, so page through the whole queue.
+    expect(await inUnassignedQueue(dispatcher, jobId), 'job in the unassigned queue').toBe(true);
+    const q = data(await call('GET', '/api/v1/dispatch/jobs/unassigned?size=1', { token: dispatcher.token, actor: dispatcher.name }));
     return { actual: `job ${jobId.slice(0, 8)} in queue (${q.totalElements} unassigned)`, services: ['dispatch'] };
   });
   await J.step('courier', 'sign up, get approved, go available', 'courier profile, available', async () => {
@@ -133,7 +134,7 @@ test('journey 1: register -> book -> dispatch -> deliver', async () => {
     const { seq, raw, pendingCount } = statusSequence(t.timeline);
     expect(pendingCount, 'D7: one Booking Confirmed').toBe(1);
     expect(seq).toEqual(['pending', 'assigned', 'picked_up', 'in_transit', 'out_for_delivery']);
-    return { actual: `${seq.join(' > ')}${late ? ` (raw: ${raw.join(' > ')})` : ''}`, services: ['tracking'], defect: late ? 'D7' : undefined };
+    return { actual: `${seq.join(' > ')} (${raw.length} events)`, services: ['tracking'] };
   });
   await J.step('customer', 'receive each status live on the open stream', 'a status event for each change', async () => {
     const got = trackStream.events.filter((e) => e.event === 'status').map((e) => e.data?.status ?? e.data?.currentStatus);

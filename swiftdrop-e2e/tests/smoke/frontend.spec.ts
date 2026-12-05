@@ -36,11 +36,13 @@ test('customer signs in through the UI and the app calls the gateway on its own 
   await page.goto('/login');
   await page.locator('#login-email').fill('customer@demo.com');
   await page.locator('#login-password').fill('demo1234');
+  // Listen before signing in: the dashboard may call the API before the URL check returns.
+  const parcels = page.waitForResponse((r) => new URL(r.url()).pathname.startsWith('/api/v1/parcels'), { timeout: 30_000 });
   await page.locator('button[type="submit"]').click();
   await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
   // Signed-in pages hold an SSE stream open, so the network never goes idle: wait for the
   // dashboard's own API calls, then a short settle for any late errors.
-  await page.waitForResponse((r) => new URL(r.url()).pathname.startsWith('/api/v1/parcels'), { timeout: 15_000 });
+  await parcels;
   await page.waitForTimeout(2_000);
   expect(w.consoleErrors.filter((e) => /CORS|Access-Control/i.test(e))).toEqual([]);
   expect(w.consoleErrors).toEqual([]);
