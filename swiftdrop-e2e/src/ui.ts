@@ -115,17 +115,17 @@ export async function dispatcherAssign(page: Page, trackingNumber: string, couri
   await card.getByRole('button', { name: 'Assign', exact: true }).click();
 }
 
-/** Courier: My Deliveries → Accept the pending offer for this parcel. */
-export async function courierAccept(page: Page, trackingNumber: string) {
+/** Courier: My Deliveries → Accept (or Decline) the pending offer for this parcel; returns the decision request and response. */
+export async function courierAccept(page: Page, trackingNumber: string, button: 'Accept' | 'Decline' = 'Accept') {
   await page.goto('/courier/deliveries');
   const offers = page.getByLabel('Incoming delivery offers');
   const offer = offers.locator('article, li, div', { hasText: trackingNumber }).filter({ has: page.getByRole('button', { name: 'Accept' }) }).last();
   await expect(offer, 'offer visible to the courier').toBeVisible({ timeout: 30_000 });
   const [res] = await Promise.all([
     page.waitForResponse((r) => /\/dispatch\/courier\/jobs\/[^/]+\/decision$/.test(r.url()), { timeout: 15_000 }),
-    offer.getByRole('button', { name: 'Accept' }).click(),
+    offer.getByRole('button', { name: button }).click(),
   ]);
-  return { status: res.status(), body: await res.text().catch(() => '') };
+  return { status: res.status(), body: await res.text().catch(() => ''), sent: res.request().postDataJSON() as Record<string, unknown> };
 }
 
 /** Waits for the parcel to show in the courier's delivery queue (reloading once, as a courier would). */
@@ -216,6 +216,7 @@ export async function courierProofOfDelivery(page: Page, trackingNumber: string,
   await page.getByRole('button', { name: /Upload proof photo/ }).click();
   await expect(page.getByText(/Photo proof accepted/)).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: /Complete delivery/ }).click();
-  await expect(page.getByRole('button', { name: /Complete delivery/ })).toBeDisabled({ timeout: 15_000 });
+  // The page replaces the workflow with the server-confirmed result.
+  await expect(page.getByRole('heading', { name: 'Delivery completed' })).toBeVisible({ timeout: 15_000 });
   return { blocked: false, status, subject: mail.subject };
 }
