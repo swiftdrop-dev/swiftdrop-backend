@@ -24,9 +24,8 @@ public class DispatchMapper {
         response.setParcelId(job.getParcelId());
         response.setTrackingNumber(job.getTrackingNumber());
         response.setMerchantId(job.getMerchantId());
-        if (job.getZone() != null) {
-            response.setZoneCode(job.getZone().getZoneCode());
-        }
+        response.setZoneCode(job.getZoneCode() != null || job.getZone() == null
+                ? job.getZoneCode() : job.getZone().getZoneCode());
         response.setCourierId(job.getCourierId());
         response.setPickupStreetAddress(job.getPickupStreetAddress());
         response.setPickupCity(job.getPickupCity());
@@ -71,9 +70,8 @@ public class DispatchMapper {
         response.setParcelId(job.getParcelId());
         response.setTrackingNumber(job.getTrackingNumber());
         response.setMerchantId(job.getMerchantId());
-        if (job.getZone() != null) {
-            response.setZoneCode(job.getZone().getZoneCode());
-        }
+        response.setZoneCode(job.getZoneCode() != null || job.getZone() == null
+                ? job.getZoneCode() : job.getZone().getZoneCode());
         response.setCourierId(job.getCourierId());
         response.setPickupCity(job.getPickupCity());
         response.setDeliveryCity(job.getDeliveryCity());

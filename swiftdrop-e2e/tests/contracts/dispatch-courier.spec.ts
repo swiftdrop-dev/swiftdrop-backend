@@ -74,7 +74,6 @@ test('queue: pagination totals match the listed set', async () => {
 });
 
 test('D35: zone filter returns the jobs booked in that zone', async () => {
-  test.fail(true, 'D35 (P2): dispatch_zones is never populated, so parcel.created zoneCode resolves to no zone and every job has zone_id NULL; the filter matches nothing');
   expect(queueBooked.length, 'previous test booked 3 parcels').toBe(3);
   const inZone = await queuePages('ZONE_WP_COLOMBO', 25);
   for (const j of inZone) expect(j.zoneCode).toBe('ZONE_WP_COLOMBO');

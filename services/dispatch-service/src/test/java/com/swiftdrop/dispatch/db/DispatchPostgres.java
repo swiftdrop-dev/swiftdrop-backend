@@ -21,7 +21,7 @@ public final class DispatchPostgres {
 
     public static final String UPGRADE_URL;
     public static final String RUNTIME_URL;
-    /** Migrated to the latest version (V1+V2), the schema the shared dispatcherdb now has. */
+    /** Migrated to the latest version (V1..V3). */
     public static final String BASELINE_URL;
     /** Separate database for tests that commit data across threads. */
     public static final String CONCURRENCY_URL;

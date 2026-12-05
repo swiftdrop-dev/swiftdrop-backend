@@ -48,6 +48,10 @@ public class DispatchJob {
     @JoinColumn(name = "zone_id")
     private DispatchZone zone;
 
+    /** Zone code from the booking (pricing-service owns zones); the queue filters on this, not on zone_id (D35). */
+    @Column(name = "zone_code", length = 50)
+    private String zoneCode;
+
     @Column(name = "courier_id", length = 64)
     private String courierId;
 
@@ -203,12 +207,23 @@ public class DispatchJob {
         this.merchantId = merchantId;
     }
 
+    public String getZoneCode() {
+        return zoneCode;
+    }
+
+    public void setZoneCode(String zoneCode) {
+        this.zoneCode = zoneCode;
+    }
+
     public DispatchZone getZone() {
         return zone;
     }
 
     public void setZone(DispatchZone zone) {
         this.zone = zone;
+        if (zone != null && this.zoneCode == null) {
+            this.zoneCode = zone.getZoneCode();
+        }
     }
 
     public String getCourierId() {

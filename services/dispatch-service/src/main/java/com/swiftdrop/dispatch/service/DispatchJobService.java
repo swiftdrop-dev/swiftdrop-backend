@@ -117,8 +117,11 @@ public class DispatchJobService {
         job.setDispatchType(DispatchType.MANUAL);
         job.setStatus(DispatchStatus.PENDING_DISPATCH);
 
-        if (request.getZoneCode() != null) {
-            zoneRepository.findByZoneCode(request.getZoneCode()).ifPresent(job::setZone);
+        String zoneCode = request.getZoneCode() == null || request.getZoneCode().isBlank()
+                ? null : request.getZoneCode().trim();
+        job.setZoneCode(zoneCode);
+        if (zoneCode != null) {
+            zoneRepository.findByZoneCode(zoneCode).ifPresent(job::setZone);
         }
 
         DispatchJob saved = jobRepository.save(job);

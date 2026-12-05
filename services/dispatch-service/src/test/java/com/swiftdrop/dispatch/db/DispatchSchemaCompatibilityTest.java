@@ -23,7 +23,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Hibernate validates the persistence mappings against a disposable database migrated to V1+V2.
+ * Hibernate validates the persistence mappings against a disposable database migrated to the latest version (V3).
  * The shared dispatcherdb has had V2 applied (flyway_schema_history: version 2, success), so its
  * courier_id columns are varchar(64) and dispatch_jobs.total_fee exists.
  */
@@ -59,11 +59,12 @@ class DispatchSchemaCompatibilityTest {
 
     @Test
     void validatesTheSharedSchemaAndRoundTripsCourierIdsAndFee() {
-        assertThat(text("SELECT MAX(version) FROM flyway_schema_history WHERE success = true")).isEqualTo("2");
+        assertThat(text("SELECT MAX(version) FROM flyway_schema_history WHERE success = true")).isEqualTo("3");
         assertThat(columnType("courier_status_cache", "courier_id")).isEqualTo("varchar");
         assertThat(columnType("dispatch_jobs", "courier_id")).isEqualTo("varchar");
         assertThat(columnType("dispatch_assignments", "courier_id")).isEqualTo("varchar");
         assertThat(columnType("dispatch_jobs", "total_fee")).isEqualTo("numeric");
+        assertThat(columnType("dispatch_jobs", "zone_code")).isEqualTo("varchar");
 
         CourierStatusCache cache = new CourierStatusCache();
         cache.setCourierId(COURIER_ID);

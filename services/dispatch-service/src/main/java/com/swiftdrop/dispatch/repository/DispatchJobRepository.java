@@ -44,15 +44,13 @@ public interface DispatchJobRepository extends JpaRepository<DispatchJob, UUID> 
     @Query(
             value = """
                     select j from DispatchJob j
-                    left join j.zone z
                     where j.status in :statuses
-                      and (:zoneCode is null or z.zoneCode = :zoneCode)
+                      and (:zoneCode is null or j.zoneCode = :zoneCode)
                     """,
             countQuery = """
                     select count(j) from DispatchJob j
-                    left join j.zone z
                     where j.status in :statuses
-                      and (:zoneCode is null or z.zoneCode = :zoneCode)
+                      and (:zoneCode is null or j.zoneCode = :zoneCode)
                     """
     )
     Page<DispatchJob> findUnassignedByZone(@Param("statuses") Collection<DispatchStatus> statuses,
