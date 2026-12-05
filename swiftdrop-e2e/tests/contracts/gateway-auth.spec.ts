@@ -100,7 +100,6 @@ test.describe('auth-service', () => {
   });
 
   test('D14: the same email in different letter case cannot create a second account', async () => {
-    test.fail(true, 'D14 (P2): auth-service treats emails case-sensitively; an upper-case copy registers a second account');
     const email = tagEmail('case');
     const body = { name: tag('case'), email, password: 'E2e!Passw0rd', role: 'customer', phone: '0771234567' };
     const lower = await call('POST', '/api/v1/auth/register', { body, actor: 'register-case-lower' });
@@ -109,6 +108,11 @@ test.describe('auth-service', () => {
     const loginUpper = await call('POST', '/api/v1/auth/login', { body: { email: email.toUpperCase(), password: body.password }, actor: 'login-case-upper' });
     test.info().annotations.push({ type: 'D14', description: `upper-case register -> ${upper.status}; upper-case login -> ${loginUpper.status}, same account as lower: ${loginUpper.body?.id === lower.body.id}` });
     expect(upper.status, show(upper)).toBe(409);
+    expect(loginUpper.status, show(loginUpper)).toBe(200);
+    expect(loginUpper.body.id, 'upper-case login is the same account').toBe(lower.body.id);
+    expect(loginUpper.body.email).toBe(email.toLowerCase());
+    const padded = await call('POST', '/api/v1/auth/login', { body: { email: `  ${email.toUpperCase()} `, password: body.password }, actor: 'login-case-padded' });
+    expect(padded.status, show(padded)).toBe(200);
   });
 
   test('courier/dispatcher signups wait for admin approval', async () => {

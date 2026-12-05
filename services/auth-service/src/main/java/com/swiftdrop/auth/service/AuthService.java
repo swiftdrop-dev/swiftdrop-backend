@@ -36,11 +36,34 @@ public class AuthService {
     }
 
 
+    /** Emails are compared and stored trimmed and lower-cased (D14). */
+    public static String normalizeEmail(String email) {
+        return email == null ? null : email.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * The account for an already normalised email. Accounts stored before normalisation may differ in case, so
+     * fall back to a case-insensitive match, but only when it is unambiguous: if older rows differ only in case,
+     * no account is chosen (sign-in fails the same way as an unknown email) rather than picking one.
+     */
+    private java.util.Optional<User> findByEmailAnyCase(String email) {
+        if (email == null || email.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        var exact = userRepository.findByEmail(email);
+        if (exact.isPresent()) {
+            return exact;
+        }
+        var matches = userRepository.findAllByEmailIgnoreCase(email);
+        return matches.size() == 1 ? java.util.Optional.of(matches.get(0)) : java.util.Optional.empty();
+    }
+
     // ── Register ─────────────────────────────────────────────
 
     public AuthResponse register(RegisterRequest request) {
-        // 1. Duplicate email check
-        if (userRepository.existsByEmail(request.getEmail())) {
+        // 1. Duplicate email check, ignoring case and surrounding spaces (D14)
+        String email = normalizeEmail(request.getEmail());
+        if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new IllegalArgumentException("Email already registered.");
         }
 
@@ -52,7 +75,7 @@ public class AuthService {
         String hashedPassword = passwordEncoder.encode(request.getPassword());
         User user = new User(
                 request.getName(),
-                request.getEmail(),
+                email,
                 hashedPassword,
                 request.getPhone(),
                 role,
@@ -75,7 +98,7 @@ public class AuthService {
     public AuthResponse login(LoginRequest request) {
         // 1. Find user — deliberately use the same error message for both
         //    "user not found" and "wrong password" to prevent user enumeration
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = findByEmailAnyCase(normalizeEmail(request.getEmail()))
                 .orElseThrow(() -> new IllegalArgumentException("Invalid email or password."));
 
         // 2. Verify password
@@ -117,7 +140,7 @@ public class AuthService {
         }
 
         String googleSub = claims.subject();
-        String email = claims.email().toLowerCase().trim();
+        String email = normalizeEmail(claims.email());
 
         // 3. Check if user exists by provider identity
         User user = userRepository.findByProviderAndProviderId("google", googleSub).orElse(null);
@@ -129,7 +152,7 @@ public class AuthService {
             }
         } else {
             // Check if user exists by email (Account Linking scenario)
-            user = userRepository.findByEmail(email).orElse(null);
+            user = findByEmailAnyCase(email).orElse(null);
 
             if (user != null) {
                 // Account already exists with this email
@@ -154,7 +177,7 @@ public class AuthService {
                     user = userRepository.saveAndFlush(user);
                 } catch (org.springframework.dao.DataIntegrityViolationException ex) {
                     user = userRepository.findByProviderAndProviderId("google", googleSub)
-                            .or(() -> userRepository.findByEmail(email))
+                            .or(() -> findByEmailAnyCase(email))
                             .orElseThrow(() -> ex);
                     if (!user.isActive()) {
                         throw new com.swiftdrop.auth.exception.AccountDeactivatedException("Account is deactivated. Please contact support.");
@@ -183,7 +206,7 @@ public class AuthService {
                     user = userRepository.saveAndFlush(user);
                 } catch (org.springframework.dao.DataIntegrityViolationException ex) {
                     user = userRepository.findByProviderAndProviderId("google", googleSub)
-                            .or(() -> userRepository.findByEmail(email))
+                            .or(() -> findByEmailAnyCase(email))
                             .orElseThrow(() -> ex);
                     if (!user.isActive()) {
                         throw new com.swiftdrop.auth.exception.AccountDeactivatedException("Account is deactivated. Please contact support.");

@@ -18,6 +18,11 @@ public interface UserRepository extends JpaRepository<User, String> {
 
     boolean existsByEmail(String email);
 
+    /** Case-insensitive match, for accounts stored before emails were normalised (D14). */
+    java.util.List<User> findAllByEmailIgnoreCase(String email);
+
+    boolean existsByEmailIgnoreCase(String email);
+
     Optional<User> findByProviderAndProviderId(String provider, String providerId);
 
     boolean existsByProviderAndProviderId(String provider, String providerId);
