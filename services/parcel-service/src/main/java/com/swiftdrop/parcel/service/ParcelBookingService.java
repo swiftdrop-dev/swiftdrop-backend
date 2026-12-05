@@ -86,6 +86,8 @@ public class ParcelBookingService {
         event.setWeightKg(saved.getWeightKg());
         event.setParcelSize(saved.getParcelSize());
         event.setFragile(saved.getFragile());
+        // D35: dispatch files the job under the pickup zone (zones are owned by pricing-service).
+        event.setZoneCode(blankToNull(request.fromZoneCode()));
 
         String priority = "STANDARD";
         if (Boolean.TRUE.equals(saved.getFragile()) || "EXPRESS".equalsIgnoreCase(saved.getParcelSize())) {

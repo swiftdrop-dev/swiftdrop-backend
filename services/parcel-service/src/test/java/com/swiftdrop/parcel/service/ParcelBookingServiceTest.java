@@ -103,6 +103,7 @@ class ParcelBookingServiceTest {
         assertTrue(payload.contains(saved.getTrackingNumber()));
         assertTrue(payload.contains("100 Galle Road, Colombo 03"));
         assertTrue(payload.contains("HIGH")); // Fragile or EXPRESS implies HIGH priority
+        assertTrue(payload.contains("\"zoneCode\":\"ZONE_WP_COLOMBO\""), "parcel.created carries the pickup zone (D35)");
 
         // Verify application event published for after-commit listener
         verify(applicationEventPublisher).publishEvent(any(ParcelBookedApplicationEvent.class));
