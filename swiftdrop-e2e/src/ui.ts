@@ -185,6 +185,12 @@ const POD_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
  */
 export async function courierProofOfDelivery(page: Page, trackingNumber: string, inbox: string) {
   const { deliveryCodeFromInbox } = await import('./mailpit');
+  // The Manage delivery dialog stays open after the last status change; close it as a courier would.
+  if (await page.locator('.modal-backdrop').isVisible()) {
+    await page.keyboard.press('Escape');
+    if (await page.locator('.modal-backdrop').isVisible()) await page.locator('.modal-backdrop').click({ position: { x: 5, y: 5 } });
+    await expect(page.locator('.modal-backdrop')).toBeHidden({ timeout: 5_000 });
+  }
   await navTo(page, '/courier/proof');
   const select = page.locator('#pod-assignment');
   await expect(select).toBeVisible({ timeout: 20_000 });
