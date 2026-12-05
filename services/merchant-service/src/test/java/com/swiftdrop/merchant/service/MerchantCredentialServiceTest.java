@@ -48,6 +48,22 @@ class MerchantCredentialServiceTest {
         merchant = new Merchant();
         merchant.setId(merchantId);
         merchant.setBusinessName("Acme Global");
+        merchant.setStatus(com.swiftdrop.merchant.entity.enums.MerchantStatus.APPROVED);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "D9: a {0} merchant cannot generate an API key")
+    @org.junit.jupiter.params.provider.EnumSource(value = com.swiftdrop.merchant.entity.enums.MerchantStatus.class,
+            names = {"APPROVED", "ACTIVE"}, mode = org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE)
+    void unapprovedMerchantCannotGenerateApiKey(com.swiftdrop.merchant.entity.enums.MerchantStatus status) {
+        merchant.setStatus(status);
+        when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(merchant));
+        GenerateApiKeyRequest request = new GenerateApiKeyRequest();
+        request.setLabel("too early");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> credentialService.generateApiKey(merchantId, request))
+                .isInstanceOf(com.swiftdrop.merchant.exception.UnauthorizedException.class)
+                .hasMessageContaining(status.name());
+        org.mockito.Mockito.verify(credentialRepository, org.mockito.Mockito.never()).save(any());
     }
 
     @Test

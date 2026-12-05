@@ -40,9 +40,13 @@ test('D8: profile save with a pickup address before any address exists must not 
 });
 
 test('unapproved merchant cannot create orders, by JWT or by API key', async () => {
-  // D9 (P3): key generation does not check approval, so a submitted merchant can mint a key...
+  // D9: an unapproved (submitted) merchant cannot mint an API key; the refusal says why and nothing is stored.
   const key = await call('POST', `/api/v1/merchants/${m2Id}/credentials`, { token: m2.token, actor: m2.name, body: { label: 'e2e' } });
   test.info().annotations.push({ type: 'D9', description: `unapproved merchant key generation -> ${key.status}` });
+  expect(key.status, show(key)).toBe(403);
+  expect(String(key.body?.message)).toMatch(/approved/i);
+  const keys = await call('GET', `/api/v1/merchants/${m2Id}/credentials`, { token: m2.token, actor: m2.name });
+  expect((data(keys) ?? []).length, show(keys)).toBe(0);
   const raw = data(key)?.rawApiKey;
   // ...but neither the key nor the JWT can create orders until the merchant is approved.
   const byJwt = await call('POST', '/api/v1/merchants/orders', { token: m2.token, actor: m2.name, body: merchantOrder('m2-unapproved') });
