@@ -43,9 +43,15 @@ export async function rolePage(browser: Browser, name: string, opts: { allow?: R
   page.on('pageerror', (e) => push(`pageerror: ${e.message}`));
   page.on('requestfailed', (r) => { const err = r.failure()?.errorText ?? ''; if (!benign(r.url(), err)) push(`requestfailed: ${r.method()} ${r.url().replace(BASE_URL, '')} ${err}`); });
   page.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(BASE_URL)) push(`http ${r.status()}: ${r.request().method()} ${r.url().replace(BASE_URL, '')}`); });
+  // Chromium's emulated GPS keeps the timestamp of the moment the position was set, so on a long journey every fix
+  // looks minutes old and tracking-service rightly refuses fixes older than 2 minutes. A real phone keeps producing
+  // fresh fixes: re-set the same position every 30 s, as a device standing still would report it.
+  const geo = opts.context?.geolocation;
+  const gps = geo ? setInterval(() => { void context.setGeolocation(geo).catch(() => undefined); }, 30_000) : undefined;
   return {
     page, context, problems, notes,
     close: async () => {
+      if (gps) clearInterval(gps);
       const trace = join(UI_DIR, `${name}-trace.zip`);
       await context.tracing.stop({ path: trace });
       await context.close();
