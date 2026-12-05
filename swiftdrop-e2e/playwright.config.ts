@@ -1,0 +1,16 @@
+import { defineConfig, devices } from '@playwright/test';
+import { BASE_URL, RUN_ID } from './src/env';
+
+export default defineConfig({
+  testDir: './tests',
+  outputDir: `artifacts/${RUN_ID}/test-output`,
+  reporter: [['list'], ['html', { outputFolder: `artifacts/${RUN_ID}/report`, open: 'never' }]],
+  timeout: 60_000,
+  retries: 0,
+  use: {
+    baseURL: BASE_URL,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  projects: [{ name: 'smoke', testMatch: /smoke\/.*\.spec\.ts/, use: { ...devices['Desktop Chrome'] } }],
+});
