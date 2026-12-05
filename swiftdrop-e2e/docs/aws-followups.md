@@ -72,7 +72,7 @@ Check after deploy: complete one delivery and confirm an object appears under `s
 
 ## 4. New database migrations
 
-These run automatically through Flyway at start-up; listed so the release notes mention them.
+Flyway does not run at normal start-up (`SWIFTDROP_DB_MIGRATE` defaults to `false`), so these need the deployment's migration step (locally: `scripts/stack-local.sh migrate`) before the new images roll out; Hibernate schema validation stops a service whose migration is missing.
 
 - parcel-service `V9__parcel_contact_emails.sql`: nullable `recipient_email` and `sender_email` (additive).
 - dispatch-service `V3__job_zone_code.sql`: `zone_code` with a backfill and an index (D35).

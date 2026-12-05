@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { call, data } from '../../src/api';
-import { login, newUser, seed } from '../../src/actors';
-import { tag, tagEmail } from '../../src/env';
+import { login, newUser, seed, type Actor } from '../../src/actors';
+import { API_URL, tag, tagEmail } from '../../src/env';
 import { Journey, view, describe } from '../../src/journey';
 import { onboardMerchant } from '../../src/fixtures';
-import { assignAndAccept, readyCourier, status, until } from '../../src/lifecycle';
+import { assignAndAccept, deliver, readyCourier, status, until } from '../../src/lifecycle';
 import { navTo, rolePage, settle, shot, UI_DIR, uiLogin, visibleMockMarkers } from '../../src/ui';
 import { signatureValid, startReceiver } from '../../src/webhook-receiver';
 
@@ -19,11 +19,13 @@ test('UI journey 2: merchant onboarding, approval, API key, webhook, order', asy
   const admin = await seed('admin'), dispatcher = await seed('dispatcher');
   // A merchant with no business profile yet gets 404 from /onboarding/me; the UI uses it to show the onboarding form.
   // Expected (cosmetic: it leaves a console error for every new merchant), so allowed here and noted in the report.
-  const m = await rolePage(browser, 'ui-j2-merchant', { allow: [/(404: GET|status of 404).*\/api\/v1\/merchants\/onboarding\/me/] });
+  const m = await rolePage(browser, 'ui-j2-merchant', { allow: [/(404: GET|status of 404).*\/api\/v1\/merchants\/onboarding\/me/],
+    context: { geolocation: { latitude: 6.9022, longitude: 79.8612 }, permissions: ['geolocation'] } });
   const a = await rolePage(browser, 'ui-j2-admin');
   const email = tagEmail('merchant-ui-j2'), password = `E2e!${Math.random().toString(36).slice(2)}Aa9`;
   const biz = tag('biz-ui-j2'), regNo = `PV-UI-${Date.now()}`;
   let merchantId = '', apiKey = '', secret = '', tn = '', parcelId = '';
+  let courier: Actor | undefined;
   const label = (p: Page, text: string) => p.getByLabel(text, { exact: true });
   const close = async (p: Page) => { await p.keyboard.press('Escape'); };
   try {
@@ -42,46 +44,83 @@ test('UI journey 2: merchant onboarding, approval, API key, webhook, order', asy
     });
     const merchant = await login(email, password, 'merchant-ui-j2');
 
-    const entered = { contactName: tag('contact-ui-j2'), contactEmail: tagEmail('biz-ui-j2'), contactPhone: '0771234567',
-      pickupStreet: '45 Galle Rd', pickupCity: 'Colombo', pickupDistrict: 'Colombo' };
-    await j.step('merchant', 'fill the onboarding form (business, contact, pickup address) and Submit application', 'application saved with what was entered and sent for review', async () => {
+    const entered = { contactName: tag('contact-ui-j2'), contactEmail: tagEmail('biz-ui-j2'), contactPhone: '0771234567' };
+    const pickup = { addressLabel: 'Main warehouse', streetAddress: '45 Galle Rd', city: 'Colombo 03', district: 'Colombo' };
+    const me = async () => data(await call('GET', '/api/v1/merchants/onboarding/me', { token: merchant.token, actor: merchant.name }));
+    await j.step('merchant', 'Onboarding step 1: business and contact details → Save', 'draft saved with what was entered', async () => {
       await navTo(m.page, '/merchant/onboarding');
       await label(m.page, 'Business name').fill(biz);
       await label(m.page, 'Registration number').fill(regNo);
       await label(m.page, 'Contact name').fill(entered.contactName);
       await label(m.page, 'Contact email').fill(entered.contactEmail);
       await label(m.page, 'Contact phone').fill(entered.contactPhone);
-      await label(m.page, 'Pickup street').fill(entered.pickupStreet);
-      await label(m.page, 'Pickup city').fill(entered.pickupCity);
-      await label(m.page, 'Pickup district').fill(entered.pickupDistrict);
-      await m.page.getByRole('button', { name: 'Submit application' }).click();
-      await expect(m.page.getByRole('link', { name: 'View profile' })).toBeVisible({ timeout: 15_000 });
-      await shot(m.page, 'ui-j2-02-onboarded');
-      const prof = data(await call('GET', '/api/v1/merchants/onboarding/me', { token: merchant.token, actor: merchant.name }));
+      await m.page.getByRole('button', { name: 'Save business details' }).click();
+      await expect(label(m.page, 'Pickup street')).toBeVisible({ timeout: 15_000 });
+      const prof = await me();
       merchantId = prof.id;
       const flat = JSON.stringify(prof);
       const lost = Object.entries(entered).filter(([, v]) => !flat.includes(v)).map(([k]) => k);
-      const defects = [lost.length && 'D33', prof.status !== 'SUBMITTED' && 'D34'].filter(Boolean).join(', ');
-      return { actual: `status ${prof.status}; businessType ${prof.businessType}; not saved: [${lost.join(', ') || 'none'}]`, services: ['frontend', 'merchant'], defect: defects || undefined };
+      expect(lost, 'business details saved as entered').toEqual([]);
+      expect(prof.status).toBe('DRAFT');
+      await shot(m.page, 'ui-j2-02a-business-saved');
+      return { actual: `status ${prof.status}; all entered fields saved`, services: ['frontend', 'merchant'] };
     });
 
-    await j.step('merchant', 'look for a way to add the pickup address, bank account and documents and submit', 'the console offers the remaining onboarding steps', async () => {
-      const text = (await m.page.locator('main').innerText()).replace(/\s+/g, ' ');
-      const offers = /bank|document|submit for review/i.test(text);
-      // The remaining steps are completed through the API so the journey can go on.
-      const r = await call('GET', '/api/v1/merchants/onboarding/me', { token: merchant.token, actor: merchant.name });
-      if (data(r).status !== 'SUBMITTED') {
-        for (const [method, step, body] of [
-          ['POST', 'addresses', { addressLabel: 'Warehouse', streetAddress: entered.pickupStreet, city: entered.pickupCity, district: entered.pickupDistrict, postalCode: '00300', latitude: 6.9271, longitude: 79.8612, contactPhone: entered.contactPhone, isPrimaryPickup: true }],
-          ['PUT', 'bank-account', { bankName: 'E2E Bank', branchName: 'Colombo', accountNumber: '1234567890', accountHolderName: tag('holder-ui-j2'), settlementCycle: 'WEEKLY' }],
-          ['POST', 'documents', { documentType: 'BUSINESS_REGISTRATION', fileName: 'br.pdf', fileUrl: 'https://example.com/e2e/br.pdf', fileSizeBytes: 1024, mimeType: 'application/pdf' }],
-          ['POST', 'submit', undefined],
-        ] as [string, string, unknown][]) {
-          const x = await call(method, `/api/v1/merchants/onboarding/${merchantId}/${step}`, { token: merchant.token, actor: merchant.name, body });
-          expect(x.status, `${step}`).toBeLessThan(300);
-        }
-      }
-      return { actual: offers ? 'steps offered' : 'no page offers them; completed via the API to continue', services: ['frontend', 'merchant'], defect: offers ? undefined : 'D34' };
+    await j.step('merchant', 'Onboarding step 2: pickup address typed in, pinned with Use my location → Save', 'address saved as typed, with the pinned coordinates (D33)', async () => {
+      await label(m.page, 'Address name').fill(pickup.addressLabel);
+      await label(m.page, 'Pickup street').fill(pickup.streetAddress);
+      await label(m.page, 'Pickup city').fill(pickup.city);
+      await label(m.page, 'Pickup district').selectOption(pickup.district);
+      await m.page.getByRole('button', { name: 'Use my location' }).click();
+      await expect(m.page.getByText(/Pinned at 6\.90220, 79\.86120/)).toBeVisible({ timeout: 10_000 });
+      await shot(m.page, 'ui-j2-02b-pickup-pinned');
+      await m.page.getByRole('button', { name: 'Save pickup address' }).click();
+      await expect(m.page.getByRole('list', { name: 'Saved pickup addresses' })).toContainText('45 Galle Rd', { timeout: 15_000 });
+      const addr = (await me()).addresses?.[0];
+      expect(addr).toMatchObject({ ...pickup, isPrimaryPickup: true });
+      expect([Number(addr.latitude), Number(addr.longitude)]).toEqual([6.9022, 79.8612]);
+      return { actual: `${addr.addressLabel}: ${addr.streetAddress}, ${addr.city}, ${addr.district} @ ${addr.latitude},${addr.longitude} (primary)`, services: ['frontend', 'merchant'] };
+    });
+
+    await j.step('merchant', 'Onboarding step 3: settlement bank account → Save', 'account saved; only the masked number is shown', async () => {
+      await label(m.page, 'Bank name').fill('E2E Bank');
+      await label(m.page, 'Branch name').fill('Colombo Fort');
+      await label(m.page, 'Account number').fill('1234567890');
+      await label(m.page, 'Account holder name').fill(tag('holder-ui-j2'));
+      await m.page.getByRole('button', { name: 'Save bank account' }).click();
+      await expect(m.page.getByRole('button', { name: 'Change' })).toBeVisible({ timeout: 15_000 });
+      const bank = (await me()).bankAccounts?.[0];
+      expect(bank?.bankName).toBe('E2E Bank');
+      expect(await m.page.locator('main').innerText()).not.toContain('1234567890');
+      return { actual: `${bank.bankName}, ${bank.branchName}; full number not on the page`, services: ['frontend', 'merchant'] };
+    });
+
+    await j.step('merchant', 'Onboarding step 4: upload the business registration PDF', 'file stored by merchant-service; it downloads back byte for byte', async () => {
+      const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+      await label(m.page, 'Document type').selectOption('BUSINESS_REGISTRATION');
+      await m.page.getByLabel(/Document file/).setInputFiles({ name: 'business-registration.pdf', mimeType: 'application/pdf', buffer: pdf });
+      await m.page.getByRole('button', { name: 'Upload document' }).click();
+      await expect(m.page.getByRole('list', { name: 'Uploaded documents' })).toContainText('business-registration.pdf', { timeout: 15_000 });
+      const doc = (await me()).documents?.[0];
+      expect(doc).toMatchObject({ documentType: 'BUSINESS_REGISTRATION', mimeType: 'application/pdf', fileSizeBytes: pdf.length });
+      const dl = await m.page.request.get(`${API_URL}${doc.fileUrl}`, { headers: { Authorization: `Bearer ${merchant.token}` } });
+      expect(dl.status()).toBe(200);
+      expect(Buffer.compare(await dl.body(), pdf)).toBe(0);
+      const other = await newUser('merchant', 'ui-j2-other');
+      const denied = await call('GET', doc.fileUrl, { token: other.token, actor: other.name });
+      expect([403, 404], 'another merchant cannot download it').toContain(denied.status);
+      await shot(m.page, 'ui-j2-02c-documents');
+      return { actual: `${doc.fileName} (${doc.fileSizeBytes} bytes) stored; owner download identical; other merchant ${denied.status}`, services: ['frontend', 'merchant'] };
+    });
+
+    await j.step('merchant', 'Onboarding step 5: Submit for review', 'application SUBMITTED; page shows it is awaiting review', async () => {
+      await m.page.getByRole('button', { name: 'Submit for review' }).click();
+      await expect(m.page.getByRole('link', { name: 'View profile' })).toBeVisible({ timeout: 15_000 });
+      await expect(m.page.getByLabel('Merchant approval')).toContainText('SUBMITTED');
+      await shot(m.page, 'ui-j2-02-onboarded');
+      const prof = await me();
+      expect(prof.status).toBe('SUBMITTED');
+      return { actual: `status ${prof.status}`, services: ['frontend', 'merchant'] };
     });
     void onboardMerchant;
 
@@ -181,7 +220,7 @@ test('UI journey 2: merchant onboarding, approval, API key, webhook, order', asy
     });
 
     await j.step('dispatcher + courier (API)', 'assign, accept, pick up, in transit, out for delivery', 'signed webhook per status, all SUCCESS in the delivery log', async () => {
-      const courier = await newUser('courier', 'ui-j2', admin);
+      courier = await newUser('courier', 'ui-j2', admin);
       const { courierId } = await readyCourier(courier);
       await assignAndAccept(dispatcher, courier, courierId, { id: parcelId, trackingNumber: tn }, merchant);
       for (const s of ['picked_up', 'in_transit', 'out_for_delivery']) expect((await status(courier, parcelId, s)).status).toBeLessThan(300);
@@ -228,7 +267,17 @@ test('UI journey 2: merchant onboarding, approval, API key, webhook, order', asy
       return { actual: `revoked ${mine.length}; old key -> ${after.status}`, services: ['merchant'] };
     });
 
-    j.blocked('courier', 'complete delivery with the OTP', 'PARCEL_DELIVERED webhook; order DELIVERED', 'D11 — the OTP never reaches the recipient');
+    await j.step('courier (API) + merchant', 'complete delivery with the code emailed to the recipient; Orders shows it', 'PARCEL_DELIVERED webhook (signed); order Delivered', async () => {
+      if (!courier) throw new Error('no courier: the lifecycle step did not run');
+      await deliver(courier, { id: parcelId, trackingNumber: tn }, tagEmail('recipient-ui-j2b'));
+      const hook = await until('PARCEL_DELIVERED webhook', async () => rx.hooks.find((h) => h.body?.eventType === 'PARCEL_DELIVERED' && h.body?.trackingNumber === tn && h.answered < 300), 90_000);
+      expect(signatureValid(hook, secret)).toBe(true);
+      await navTo(m.page, '/merchant/orders');
+      await settle(m.page);
+      const txt = (await m.page.locator('tr', { hasText: tn }).innerText()).replace(/\s+/g, ' ');
+      await shot(m.page, 'ui-j2-10-delivered');
+      return { actual: `PARCEL_DELIVERED signed; row: ${txt.slice(0, 120)}`, services: ['parcel', 'merchant', 'webhook receiver', 'frontend'], defect: /delivered/i.test(txt) ? undefined : 'D22' };
+    });
 
     await j.step('merchant + admin', 'no console errors, failed requests or sample data on any page visited', 'none', async () => {
       const problems = [...m.problems, ...a.problems, ...await visibleMockMarkers(m.page), ...await visibleMockMarkers(a.page)];
