@@ -41,6 +41,7 @@ for (const role of Object.keys(LINKS)) {
       }
     } finally { await rp.close(); }
     test.info().annotations.push({ type: 'findings', description: [...findings, ...rp.problems].join('\n') || 'none' });
+    if (rp.notes.length) test.info().annotations.push({ type: 'environment', description: rp.notes.join('\n') });
     expect.soft(findings, 'routing / mock data').toEqual([]);
     expect.soft(rp.problems, 'console and network').toEqual([]);
   });

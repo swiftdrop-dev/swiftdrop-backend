@@ -84,7 +84,8 @@ test('UI journey 1: customer books, dispatcher assigns, courier delivers, custom
     });
 
     await j.step('dispatcher', 'sign in, find the job, Proximity Match, Assign the courier', 'offer sent; job leaves the queue', async () => {
-      await uiLogin(disp.page, { email: 'dispatcher@demo.com' });
+      // Own dispatcher account: the seed one is signed in from other parallel browsers (5 live streams per user).
+      await uiLogin(disp.page, await newUser('dispatcher', 'ui-j1', admin));
       await dispatcherAssign(disp.page, tn, tag('courier-ui-j1'));
       await shot(disp.page, 'ui-j1-05-assigned');
       const job = await until('job offered', async () => {
@@ -153,7 +154,8 @@ test('UI journey 1: customer books, dispatcher assigns, courier delivers, custom
       const markers = [...await visibleMockMarkers(cust.page), ...await visibleMockMarkers(disp.page), ...await visibleMockMarkers(cour.page)];
       const problems = [...cust.problems, ...disp.problems, ...cour.problems, ...markers];
       expect(problems).toEqual([]);
-      return { actual: 'none', services: ['frontend'] };
+      const notes = [...cust.notes, ...disp.notes, ...cour.notes,];
+      return { actual: notes.length ? `none; environment notes: ${notes.length} stream 429s from the local Docker port-forward (see src/ui.ts)` : 'none', services: ['frontend'] };
     });
   } finally {
     j.save();

@@ -27,7 +27,8 @@ test('UI journey 3: failed delivery reported, seen by the customer, retried', as
     });
 
     await j.step('dispatcher + courier', 'assign in the UI; courier accepts and marks Picked Up in the UI', 'parcel picked_up', async () => {
-      await uiLogin(disp.page, { email: 'dispatcher@demo.com' });
+      // Own dispatcher account: the seed one is signed in from other parallel browsers (5 live streams per user).
+      await uiLogin(disp.page, await newUser('dispatcher', 'ui-j3', admin));
       await dispatcherAssign(disp.page, tn, tag('courier-ui-j3'));
       await uiLogin(cour.page, courierApi);
       const res = await courierAccept(cour.page, tn);
@@ -106,7 +107,8 @@ test('UI journey 3: failed delivery reported, seen by the customer, retried', as
       const problems = [...cust.problems, ...disp.problems, ...cour.problems,
         ...await visibleMockMarkers(cust.page), ...await visibleMockMarkers(disp.page), ...await visibleMockMarkers(cour.page)];
       expect(problems).toEqual([]);
-      return { actual: 'none', services: ['frontend'] };
+      const notes = [...cust.notes, ...disp.notes, ...cour.notes,];
+      return { actual: notes.length ? `none; environment notes: ${notes.length} stream 429s from the local Docker port-forward (see src/ui.ts)` : 'none', services: ['frontend'] };
     });
   } finally {
     j.save();
