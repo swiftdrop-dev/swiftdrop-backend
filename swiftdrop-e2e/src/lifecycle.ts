@@ -96,3 +96,11 @@ export async function inUnassignedQueue(staff: Actor, jobId: string) {
   }
   return false;
 }
+
+/** Courier accepts the pending offer for this parcel through the API. */
+export async function acceptViaApi(courier: Actor, staff: Actor, trackingNumber: string) {
+  const job = await jobFor(staff, trackingNumber);
+  const r = await call('POST', `/api/v1/dispatch/courier/jobs/${job.id}/decision`, { token: courier.token, actor: courier.name, body: { accept: true } });
+  expect(r.status, `accept: ${show(r)}`).toBeLessThan(300);
+  return r;
+}

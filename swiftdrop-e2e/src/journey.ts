@@ -21,7 +21,7 @@ export class Journey {
         const r = await fn();
         this.rows.push({ n, actor, action, expected, actual: r.actual, services: r.services.join(', '), result: r.defect ? `DEFECT (${r.defect})` : 'PASS' });
       } catch (e) {
-        this.rows.push({ n, actor, action, expected, actual: String((e as Error).message).split('\n')[0].slice(0, 200), services: '', result: 'FAIL' });
+        this.rows.push({ n, actor, action, expected, actual: String((e as Error).message).replace(/\u001b\[[0-9;]*m/g, '').split('\n')[0].slice(0, 200), services: '', result: 'FAIL' });
         this.save();
         throw e;
       }

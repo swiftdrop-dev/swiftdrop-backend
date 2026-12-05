@@ -1,0 +1,148 @@
+import { expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { BASE_URL, RUN_ID } from './env';
+import type { Actor } from './actors';
+
+export const UI_DIR = join('artifacts', RUN_ID, 'ui');
+mkdirSync(UI_DIR, { recursive: true });
+
+/** Text that must never be visible where real data belongs. */
+export const MOCK_MARKERS = [/sample data/i, /development preview/i, /integration is unavailable/i, /\bMOCK_/, /lorem ipsum/i,
+  /\[object Object\]/, /\bNaN\b/, /\bundefined\b/, /John Doe|Jane Smith/];
+
+/** Requests cancelled by navigation or by closing a live stream are not failures. */
+const benign = (url: string, err: string) => /net::ERR_ABORTED|NS_BINDING_ABORTED|cancelled/i.test(err) || /\/stream(\?|$)/.test(url);
+
+export type RolePage = { page: Page; context: BrowserContext; problems: string[]; close: () => Promise<void> };
+
+/** One browser context per role, traced; console errors, page errors, failed requests and 4xx/5xx API calls are collected. */
+export async function rolePage(browser: Browser, name: string, opts: { allow?: RegExp[]; context?: BrowserContextOptions } = {}): Promise<RolePage> {
+  const context = await browser.newContext({ baseURL: BASE_URL, viewport: { width: 1366, height: 900 }, ...opts.context });
+  await context.tracing.start({ screenshots: true, snapshots: true, title: name });
+  const page = await context.newPage();
+  const problems: string[] = [];
+  const allowed = (s: string) => (opts.allow ?? []).some((r) => r.test(s));
+  const push = (s: string) => { if (!allowed(s)) problems.push(`${page.url().replace(BASE_URL, '')} :: ${s}`.slice(0, 300)); };
+  page.on('console', (m) => { if (m.type() === 'error') push(`console: ${m.text()}${/Failed to load resource/.test(m.text()) ? ` [${m.location().url.replace(BASE_URL, '')}]` : ''}`); });
+  page.on('pageerror', (e) => push(`pageerror: ${e.message}`));
+  page.on('requestfailed', (r) => { const err = r.failure()?.errorText ?? ''; if (!benign(r.url(), err)) push(`requestfailed: ${r.method()} ${r.url().replace(BASE_URL, '')} ${err}`); });
+  page.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(BASE_URL)) push(`http ${r.status()}: ${r.request().method()} ${r.url().replace(BASE_URL, '')}`); });
+  return {
+    page, context, problems,
+    close: async () => { await context.tracing.stop({ path: join(UI_DIR, `${name}-trace.zip`) }); await context.close(); },
+  };
+}
+
+export async function shot(page: Page, name: string) {
+  await page.screenshot({ path: join(UI_DIR, `${name}.png`), fullPage: true });
+}
+
+/** Signs in through the real login form and waits to leave /login. */
+export async function uiLogin(page: Page, a: Pick<Actor, 'email'> & { password?: string }) {
+  await page.goto('/login');
+  await page.getByLabel('Email Address').fill(a.email);
+  await page.getByLabel('Password', { exact: true }).fill(a.password ?? 'demo1234');
+  await page.locator('button[type="submit"]').click();
+  await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+}
+
+/** Lets React Query settle; SSE keeps the network busy, so 'networkidle' would never fire. */
+export async function settle(page: Page, ms = 1200) {
+  await page.waitForLoadState('load');
+  await page.waitForTimeout(ms);
+  await expect(page.locator('.spinner, [aria-busy="true"]').first()).toBeHidden({ timeout: 10_000 }).catch(() => undefined);
+}
+
+export async function visibleMockMarkers(page: Page) {
+  const text = await page.locator('body').innerText();
+  return MOCK_MARKERS.filter((r) => r.test(text)).map((r) => `${r} → "${(text.match(r) ?? [''])[0]}"`);
+}
+
+/** Courier browser context: geolocation granted and pinned to Colombo, so live location sharing works without prompts. */
+export const COURIER_CONTEXT: BrowserContextOptions = { permissions: ['geolocation'], geolocation: { latitude: 6.9271, longitude: 79.8612, accuracy: 10 } };
+
+/** Dispatcher: Assign Courier → find the job → Proximity Match → Assign the named courier. */
+export async function dispatcherAssign(page: Page, trackingNumber: string, courierName: string) {
+  await page.goto('/dispatcher/assign');
+  await page.getByLabel('Search unassigned jobs').fill(trackingNumber);
+  const row = page.locator('tr', { hasText: trackingNumber });
+  // The search only filters the 20 jobs on the current page (D27), so page through like a dispatcher would.
+  // The job is created from an event just after booking, so refresh the queue if it is not there yet.
+  for (let round = 0; round < 4 && !(await row.isVisible()); round++) {
+    if (round > 0) { await page.waitForTimeout(2000); await page.getByRole('button', { name: /Refresh Queue/ }).click(); }
+    await page.locator('table, .empty-state, h3').first().waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(500);
+    for (let i = 0; i < 60 && !(await row.isVisible()); i++) {
+      const next = page.getByRole('button', { name: /^Next/ });
+      if (!(await next.isEnabled())) break;
+      await next.click();
+      await page.waitForTimeout(400);
+    }
+  }
+  await expect(row, 'job listed in the unassigned queue').toBeVisible({ timeout: 10_000 });
+  await row.getByRole('button', { name: /Proximity Match/ }).click();
+  // Innermost block holding both the courier's name and an Assign button (the name also appears in the fleet panel).
+  const card = page.locator('div').filter({ has: page.getByText(courierName, { exact: true }) }).filter({ has: page.getByRole('button', { name: 'Assign', exact: true }) }).last();
+  await expect(card, `${courierName} among the candidates`).toBeVisible({ timeout: 20_000 });
+  await card.getByRole('button', { name: 'Assign', exact: true }).click();
+}
+
+/** Courier: My Deliveries → Accept the pending offer for this parcel. */
+export async function courierAccept(page: Page, trackingNumber: string) {
+  await page.goto('/courier/deliveries');
+  const offers = page.getByLabel('Incoming delivery offers');
+  const offer = offers.locator('article, li, div', { hasText: trackingNumber }).filter({ has: page.getByRole('button', { name: 'Accept' }) }).last();
+  await expect(offer, 'offer visible to the courier').toBeVisible({ timeout: 30_000 });
+  const [res] = await Promise.all([
+    page.waitForResponse((r) => /\/dispatch\/courier\/jobs\/[^/]+\/decision$/.test(r.url()), { timeout: 15_000 }),
+    offer.getByRole('button', { name: 'Accept' }).click(),
+  ]);
+  return { status: res.status(), body: await res.text().catch(() => '') };
+}
+
+/** Waits for the parcel to show in the courier's delivery queue (reloading once, as a courier would). */
+export async function courierQueueShows(page: Page, trackingNumber: string) {
+  const manage = page.locator('tr, article, li', { hasText: trackingNumber }).getByRole('button', { name: 'Manage delivery' });
+  // parcel-service learns of the acceptance by event a moment later, and the page does not refetch the queue by itself.
+  // Few, spaced reloads: each one leaves a notification stream open on the server until its next 20 s heartbeat,
+  // and more than 5 per user get 429 (the client backs off and recovers).
+  for (let i = 0; i < 4 && !(await manage.isVisible()); i++) {
+    await page.waitForTimeout(2500);
+    await page.reload();
+    await manage.waitFor({ timeout: 5000 }).catch(() => undefined);
+  }
+  await expect(manage, 'delivery in the courier queue').toBeVisible({ timeout: 5_000 });
+}
+
+/** Courier: Manage delivery → choose a status option → Confirm. */
+export async function courierStatus(page: Page, trackingNumber: string, option: string, reason?: string) {
+  // The Manage delivery modal stays open after an update; open it only when it is closed.
+  if (!(await page.locator('.modal-backdrop').isVisible())) await page.locator('tr, article, li', { hasText: trackingNumber }).getByRole('button', { name: 'Manage delivery' }).click();
+  await page.getByRole('button', { name: option, exact: true }).click();
+  if (reason) await page.getByLabel(/Failure reason/).fill(reason);
+  const confirm = page.getByRole('button', { name: `Confirm: ${option}` });
+  await confirm.click();
+  await expect(confirm, 'status update completed').toBeHidden({ timeout: 20_000 }).catch(() => undefined);
+}
+
+const TIMELINE: Record<string, string> = { pending: 'Booking Confirmed', assigned: 'Courier Assigned', picked_up: 'Package Picked Up',
+  in_transit: 'In Transit', out_for_delivery: 'Out for Delivery', failed: 'Delivery Failed', returned: 'Returned' };
+
+/** Customer's My Parcels detail: the timeline's current (active) step shows this status, without a reload. */
+export async function timelineShows(page: Page, status: string, timeout = 20_000) {
+  const active = page.locator('.timeline-item', { has: page.locator('.timeline-icon.active') }).locator('.timeline-title');
+  await expect(active, `timeline current step = ${status}`).toHaveText(TIMELINE[status], { timeout });
+}
+
+/** The status badge on the parcel's row in the My Parcels list. */
+export const rowBadge = (page: Page, trackingNumber: string) => page.locator('tr', { hasText: trackingNumber }).locator('.badge').first().innerText();
+
+/** What the customer's timeline marks: the current step and the completed ones. */
+export async function timelineState(page: Page) {
+  return {
+    active: (await page.locator('.timeline-item', { has: page.locator('.timeline-icon.active') }).locator('.timeline-title').allInnerTexts()),
+    done: (await page.locator('.timeline-item', { has: page.locator('.timeline-icon.done') }).locator('.timeline-title').allInnerTexts()),
+    steps: await page.locator('.timeline-title').allInnerTexts(),
+  };
+}
