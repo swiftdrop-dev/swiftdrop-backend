@@ -74,7 +74,7 @@ services:
 
   auth-service:
     <<: *java-runtime
-    image: swiftdrop/auth-service:1.0.0
+    image: swiftdrop/auth-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/auth-service
       dockerfile: Dockerfile
@@ -115,7 +115,7 @@ services:
 
   parcel-service:
     <<: *java-runtime
-    image: swiftdrop/parcel-service:1.0.0
+    image: swiftdrop/parcel-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/parcel-service
       dockerfile: Dockerfile
@@ -163,7 +163,7 @@ services:
 
   pricing-service:
     <<: *java-runtime
-    image: swiftdrop/pricing-service:1.0.0
+    image: swiftdrop/pricing-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/pricing-service
       dockerfile: Dockerfile
@@ -202,7 +202,7 @@ services:
 
   merchant-service:
     <<: *java-runtime
-    image: swiftdrop/merchant-service:1.0.0
+    image: swiftdrop/merchant-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/merchant-service
       dockerfile: Dockerfile
@@ -248,7 +248,7 @@ services:
 
   dispatch-service:
     <<: *java-runtime
-    image: swiftdrop/dispatch-service:1.0.0
+    image: swiftdrop/dispatch-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/dispatch-service
       dockerfile: Dockerfile
@@ -289,7 +289,7 @@ services:
 
   courier-service:
     <<: *java-runtime
-    image: swiftdrop/courier-service:1.0.0
+    image: swiftdrop/courier-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/courier-service
       dockerfile: Dockerfile
@@ -327,7 +327,7 @@ services:
 
   tracking-service:
     <<: *java-runtime
-    image: swiftdrop/tracking-service:1.0.0
+    image: swiftdrop/tracking-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/tracking-service
       dockerfile: Dockerfile
@@ -367,7 +367,7 @@ services:
 
   notification-service:
     <<: *java-runtime
-    image: swiftdrop/notification-service:1.0.0
+    image: swiftdrop/notification-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/notification-service
       dockerfile: Dockerfile
@@ -408,7 +408,7 @@ services:
 
   reporting-service:
     <<: *java-runtime
-    image: swiftdrop/reporting-service:1.0.0
+    image: swiftdrop/reporting-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/reporting-service
       dockerfile: Dockerfile
@@ -448,7 +448,7 @@ services:
 
   api-gateway:
     <<: *java-runtime
-    image: swiftdrop/api-gateway:1.0.0
+    image: swiftdrop/api-gateway:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./api-gateway
       dockerfile: Dockerfile
@@ -508,7 +508,7 @@ services:
       - swiftdrop-network
 
   frontend:
-    image: swiftdrop/frontend:1.0.0
+    image: swiftdrop/frontend:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ../swiftdrop-frontend
       dockerfile: Dockerfile
