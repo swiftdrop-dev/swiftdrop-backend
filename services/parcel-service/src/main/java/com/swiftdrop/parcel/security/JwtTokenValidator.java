@@ -14,7 +14,7 @@ import java.util.UUID;
 /** Validates the Auth Service contract with user UUID identity and allowed roles. */
 public final class JwtTokenValidator {
 
-    private static final Set<String> ALLOWED_ROLES = Set.of("customer", "merchant", "courier", "dispatcher", "admin", "staff");
+    private static final Set<String> ALLOWED_ROLES = Set.of("customer", "merchant", "courier", "dispatcher", "admin", "staff", "merchant_service");
     private final SecretKey verificationKey;
 
     public JwtTokenValidator(String secret) {

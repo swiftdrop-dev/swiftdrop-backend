@@ -46,7 +46,8 @@ public class ParcelServiceClient {
                 .subject(senderId != null ? senderId : java.util.UUID.randomUUID().toString())
                 .claim("userId", senderId)
                 .claim("email", "merchant-service@swiftdrop.internal")
-                .claim("role", "merchant")
+                // A service role, not "merchant": parcel-service only lets customers and merchant-service book (D16).
+                .claim("role", "merchant_service")
                 .issuedAt(java.util.Date.from(now))
                 .expiration(java.util.Date.from(now.plusSeconds(300)))
                 .signWith(key)
