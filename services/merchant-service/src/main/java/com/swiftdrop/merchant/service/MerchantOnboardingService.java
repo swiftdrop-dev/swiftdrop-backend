@@ -187,12 +187,11 @@ public class MerchantOnboardingService {
                 .findFirst()
                 .orElse(null);
         if (primary == null) {
-            primary = new MerchantAddress();
-            primary.setMerchant(merchant);
-            primary.setAddressLabel("Primary pickup");
-            primary.setPostalCode("00000");
-            primary.setIsPrimaryPickup(true);
-            primary.setIsActive(true);
+            // D8: a pickup address needs its map location (latitude/longitude are required), which the profile
+            // form does not carry. Refuse clearly rather than store an address without coordinates or invent them.
+            throw new IllegalArgumentException("Add your pickup address with its map location first "
+                    + "(POST /api/v1/merchants/onboarding/{id}/addresses); the profile can then update its street, "
+                    + "city and district.");
         }
         primary.setStreetAddress(request.getPickupStreet().trim());
         primary.setCity(request.getPickupCity().trim());

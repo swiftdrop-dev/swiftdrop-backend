@@ -28,15 +28,17 @@ test('merchant onboarding: register, profile, address, bank, document, submit', 
   m2Id = (await onboardMerchant(m2, 'm2')).id; // stays unapproved
 });
 
-test('D8: profile save with a pickup address before any address exists must not 500', async () => {
-  test.fail(true, 'D8 (P2): merchant-service creates the primary pickup address without latitude/longitude -> NOT NULL violation -> 500');
+test('D8: profile save with a pickup address before any address exists is a clear 400, not a 500', async () => {
   const m3 = await newUser('merchant', 'm3');
   const reg = await call('POST', '/api/v1/merchants/onboarding/register', { token: m3.token, actor: m3.name, body: {
     businessName: 'e2e-d8', registrationNumber: `PV-D8-${Date.now()}`, businessType: 'RETAIL',
     contactName: 'e2e d8', contactPhone: '0771234567', contactEmail: 'e2e-d8@e2e.swiftdrop.test' } });
   const r = await call('PUT', `/api/v1/merchants/onboarding/${data(reg).id}/profile`, { token: m3.token, actor: m3.name,
     body: { businessName: 'e2e-d8', businessType: 'RETAIL', pickupStreet: '1 Main St', pickupCity: 'Colombo', pickupDistrict: 'Colombo' } });
-  expect(r.status).toBeLessThan(500);
+  expect(r.status, show(r)).toBe(400);
+  expect(String(r.body?.message)).toMatch(/map location/i);
+  const addrs = await call('GET', `/api/v1/merchants/onboarding/${data(reg).id}/addresses`, { token: m3.token, actor: m3.name });
+  expect(addrs.status === 404 || (data(addrs) ?? []).length === 0, `no address stored: ${show(addrs)}`).toBe(true);
 });
 
 test('unapproved merchant cannot create orders, by JWT or by API key', async () => {

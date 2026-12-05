@@ -114,6 +114,52 @@ class MerchantOnboardingServiceTest {
         verify(outboxEventService).publishEvent(eq("Merchant"), eq(merchantId.toString()), eq("MerchantRegisteredEvent"), any());
     }
 
+    private com.swiftdrop.merchant.dto.request.UpdateMerchantProfileRequest profileWithPickup() {
+        var request = new com.swiftdrop.merchant.dto.request.UpdateMerchantProfileRequest();
+        request.setBusinessName("Acme Logistics Ltd");
+        request.setPickupStreet("1 Main St");
+        request.setPickupCity("Colombo");
+        request.setPickupDistrict("Colombo");
+        return request;
+    }
+
+    @Test
+    @DisplayName("D8: a profile pickup address with no saved address (so no coordinates) is a 400, not a 500")
+    void profilePickupWithoutAnAddressIsRefusedClearly() {
+        Merchant merchant = new Merchant();
+        merchant.setId(merchantId);
+        when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(merchant));
+        when(addressRepository.findByMerchantId(merchantId)).thenReturn(Collections.emptyList());
+
+        assertThatThrownBy(() -> onboardingService.updateProfile(merchantId, profileWithPickup()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("map location");
+        org.mockito.Mockito.verify(addressRepository, org.mockito.Mockito.never()).save(any());
+        org.mockito.Mockito.verify(merchantRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    @DisplayName("D8: with a saved pickup address, the profile updates its text and keeps its coordinates")
+    void profilePickupUpdatesTheExistingAddress() {
+        Merchant merchant = new Merchant();
+        merchant.setId(merchantId);
+        MerchantAddress existing = new MerchantAddress();
+        existing.setIsPrimaryPickup(true);
+        existing.setStreetAddress("45 Galle Rd");
+        existing.setLatitude(new BigDecimal("6.9271000"));
+        existing.setLongitude(new BigDecimal("79.8612000"));
+        when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(merchant));
+        when(addressRepository.findByMerchantId(merchantId)).thenReturn(java.util.List.of(existing));
+        when(merchantRepository.save(any(Merchant.class))).thenAnswer(i -> i.getArgument(0));
+
+        onboardingService.updateProfile(merchantId, profileWithPickup());
+
+        verify(addressRepository).save(existing);
+        assertThat(existing.getStreetAddress()).isEqualTo("1 Main St");
+        assertThat(existing.getLatitude()).isEqualByComparingTo("6.9271");
+        assertThat(existing.getLongitude()).isEqualByComparingTo("79.8612");
+    }
+
     @Test
     @DisplayName("Should throw DuplicateResourceException when registering existing userId")
     void testRegisterMerchant_DuplicateUser() {
