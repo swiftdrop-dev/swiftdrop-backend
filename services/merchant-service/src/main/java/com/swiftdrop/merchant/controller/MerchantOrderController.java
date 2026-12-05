@@ -21,7 +21,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 @RestController
-@RequestMapping({"/api/v1/merchants/orders", "/api/v1/merchant/orders"})
+@RequestMapping("/api/v1/merchants/orders")
 @CrossOrigin(origins = "*")
 public class MerchantOrderController {
 

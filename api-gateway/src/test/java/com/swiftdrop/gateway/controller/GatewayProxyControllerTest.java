@@ -68,6 +68,16 @@ class GatewayProxyControllerTest {
     }
 
     @Test
+    void singularMerchantAliasIsNotProxied() throws Exception {
+        // The /api/v1/merchant/** alias only reached a duplicate order path and the undeployed webhook-service.
+        for (String path : new String[] {"/api/v1/merchant/orders", "/api/v1/merchant/webhooks", "/api/v1/merchant/webhooks/deliveries"}) {
+            mockMvc.perform(get(path)
+                            .header(HttpHeaders.AUTHORIZATION, createTestBearer("merchant@example.test", "merchant")))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
     void courierDirectoryRequiresDispatcherOrAdmin() throws Exception {
         mockMvc.perform(get("/api/v1/couriers")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/couriers")
