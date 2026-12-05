@@ -12,5 +12,9 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'smoke', testMatch: /smoke\/.*\.spec\.ts/, use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'smoke', testMatch: /smoke\/.*\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+    { name: 'contracts', testMatch: /contracts\/.*\.spec\.ts/ },
+    { name: 'access', testMatch: /access\/.*\.spec\.ts/ },
+  ],
 });
