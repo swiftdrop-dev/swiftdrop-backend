@@ -14,7 +14,7 @@ x-needs-postgres: &needs-postgres
 services:
   db-target-guard:
     image: postgres:16-alpine
-    container_name: swiftdrop-db-target-guard
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-db-target-guard
     entrypoint: ["/bin/sh", "/guard/check-db-target.sh"]
     environment:
       SWIFTDROP_ALLOW_NEON: ${SWIFTDROP_ALLOW_NEON:-false}
@@ -35,7 +35,7 @@ services:
 
   postgres:
     image: postgres:16-alpine
-    container_name: swiftdrop-postgres
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-postgres
     mem_limit: 384m
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
@@ -56,7 +56,7 @@ services:
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
-    container_name: swiftdrop-rabbitmq
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-rabbitmq
     mem_limit: 512m
     ports:
       - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
@@ -78,7 +78,7 @@ services:
     build:
       context: ./services/auth-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-auth-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-auth-service
     ports:
       - "127.0.0.1:${AUTH_SERVICE_PORT:-8081}:8081"
     environment:
@@ -119,7 +119,7 @@ services:
     build:
       context: ./services/parcel-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-parcel-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-parcel-service
     ports:
       - "127.0.0.1:${PARCEL_SERVICE_PORT:-8082}:8082"
     environment:
@@ -167,7 +167,7 @@ services:
     build:
       context: ./services/pricing-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-pricing-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-pricing-service
     ports:
       - "127.0.0.1:${PRICING_SERVICE_PORT:-8083}:8083"
     environment:
@@ -206,7 +206,7 @@ services:
     build:
       context: ./services/merchant-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-merchant-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-merchant-service
     ports:
       - "127.0.0.1:${MERCHANT_SERVICE_PORT:-8084}:8084"
     environment:
@@ -252,7 +252,7 @@ services:
     build:
       context: ./services/dispatch-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-dispatch-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-dispatch-service
     ports:
       - "127.0.0.1:${DISPATCH_SERVICE_PORT:-8085}:8085"
     environment:
@@ -293,7 +293,7 @@ services:
     build:
       context: ./services/courier-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-courier-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-courier-service
     ports:
       - "127.0.0.1:${COURIER_SERVICE_PORT:-8086}:8086"
     environment:
@@ -331,7 +331,7 @@ services:
     build:
       context: ./services/tracking-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-tracking-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-tracking-service
     ports:
       - "127.0.0.1:${TRACKING_SERVICE_PORT:-8087}:8087"
     environment:
@@ -371,7 +371,7 @@ services:
     build:
       context: ./services/notification-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-notification-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-notification-service
     ports:
       - "127.0.0.1:${NOTIFICATION_SERVICE_PORT:-8088}:8088"
     environment:
@@ -412,7 +412,7 @@ services:
     build:
       context: ./services/reporting-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-reporting-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-reporting-service
     ports:
       - "127.0.0.1:${REPORTING_SERVICE_PORT:-8090}:8090"
     environment:
@@ -452,7 +452,7 @@ services:
     build:
       context: ./api-gateway
       dockerfile: Dockerfile
-    container_name: swiftdrop-api-gateway
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-api-gateway
     ports:
       - "${GATEWAY_PORT:-8080}:8080"
     environment:
@@ -515,7 +515,7 @@ services:
       args:
         VITE_API_BASE_URL: /api/v1
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
-    container_name: swiftdrop-frontend
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-frontend
     mem_limit: 128m
     ports:
       - "${FRONTEND_PORT:-5173}:8080"
