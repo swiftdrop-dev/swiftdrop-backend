@@ -124,15 +124,19 @@ test('UI journey 2: merchant onboarding, approval, API key, webhook, order', asy
     });
     void onboardMerchant;
 
-    await j.step('admin', 'Merchant Review → Pending Review → Inspect & Review → Approve', 'merchant APPROVED; console unlocks', async () => {
+    await j.step('admin', 'Merchant Review → Inspect & Review → Verify the uploaded document → Approve merchant', 'document VERIFIED; merchant APPROVED, as the page shows', async () => {
       await uiLogin(a.page, { email: 'admin@demo.com' });
       await a.page.goto('/admin/merchants');
       await a.page.getByPlaceholder('Search business, reg #, email...').fill(biz);
       const row = a.page.locator('tr, article, li, .card', { hasText: biz }).filter({ has: a.page.getByRole('button', { name: /Inspect & Review/ }) }).last();
       await expect(row, 'application listed').toBeVisible({ timeout: 20_000 });
       await row.getByRole('button', { name: /Inspect & Review/ }).click();
+      // The document uploaded in step 4 is reviewed first; the badge shows the server's answer.
+      await a.page.getByRole('button', { name: 'Verify business-registration.pdf' }).click();
+      await expect(a.page.getByText('VERIFIED', { exact: true })).toBeVisible({ timeout: 15_000 });
       await shot(a.page, 'ui-j2-03-review');
-      await a.page.getByRole('button', { name: /Approve & Issue API Key/ }).click();
+      await a.page.getByRole('button', { name: 'Approve merchant' }).click();
+      await expect(a.page.getByText(/Verified and active merchant profile/)).toBeVisible({ timeout: 15_000 });
       const prof = await until('approved', async () => {
         const p = data(await call('GET', '/api/v1/merchants/onboarding/me', { token: merchant.token, actor: merchant.name }));
         return p.status === 'APPROVED' ? p : undefined;
