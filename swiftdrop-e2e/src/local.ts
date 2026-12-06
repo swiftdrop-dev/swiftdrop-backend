@@ -112,3 +112,19 @@ export async function waitHealthy(name: string, timeoutMs = 240_000) {
   }
   throw new Error(`${name} not healthy after ${timeoutMs / 1000}s (${health(name)})`);
 }
+
+/**
+ * D39 test only, local stack only: queues `count` filler events in dispatch-service's outbox, ahead of anything
+ * written afterwards. They are routed only to tracking-service (dispatch.#), which acks and ignores them (unknown
+ * event type, no status): nothing is stored and nothing is dead-lettered. Tagged with the run's label.
+ */
+export function queueDispatchOutboxFiller(count: number, label: string) {
+  if (!LOCAL) throw new Error('queueDispatchOutboxFiller() is only available against the local stack');
+  if (!/^[a-z0-9-]+$/i.test(label) || !Number.isInteger(count) || count < 1 || count > 2000) throw new Error('bad filler arguments');
+  const insert = `INSERT INTO outbox_events (aggregate_type, aggregate_id, event_type, payload, status, created_at)
+    SELECT 'E2E', '${label}-' || g, 'E2E_BURST_NOOP',
+           jsonb_build_object('trackingNumber', '${label}-' || g, 'eventType', 'E2E_BURST_NOOP'), 'PENDING',
+           clock_timestamp() - interval '1 second'
+    FROM generate_series(1, ${count}) g`;
+  docker(['exec', cname('postgres'), 'psql', '-U', 'postgres', '-d', 'dispatcherdb', '-v', 'ON_ERROR_STOP=1', '-c', insert]);
+}
