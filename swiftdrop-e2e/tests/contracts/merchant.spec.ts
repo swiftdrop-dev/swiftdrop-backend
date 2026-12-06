@@ -3,6 +3,7 @@ import { webhookPrivateTargetsAllowed } from '../../src/local';
 import { call, data, show } from '../../src/api';
 import { newUser, seed, type Actor } from '../../src/actors';
 import { merchantOrder, onboardMerchant } from '../../src/fixtures';
+import { tag, tagEmail } from '../../src/env';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -57,6 +58,21 @@ test('unapproved merchant cannot create orders, by JWT or by API key', async () 
     const byKey = await call('POST', '/api/v1/merchants/orders', { headers: { 'X-API-Key': raw }, actor: 'm2-apikey', body: merchantOrder('m2-key') });
     expect([401, 403], show(byKey)).toContain(byKey.status);
   }
+});
+
+test('D38: the admin merchant list is searched on the server across every application, newest first', async () => {
+  const get = (q: string) => call('GET', `/api/v1/merchants/admin?${q}`, { token: admin.token, actor: admin.name });
+  const biz = tag('biz-m2');
+  const byName = await get(`status=SUBMITTED&q=${encodeURIComponent(biz.toUpperCase())}&size=5`);
+  expect(byName.status, show(byName)).toBe(200);
+  expect(data(byName).content.map((m: any) => m.id), 'found by business name, case ignored').toEqual([m2Id]);
+  const reg = data(byName).content[0].registrationNumber;
+  expect(data(await get(`q=${encodeURIComponent(reg)}`)).content.map((m: any) => m.id), 'found by registration number').toEqual([m2Id]);
+  expect(data(await get(`q=${encodeURIComponent(tagEmail('biz-m2'))}`)).content.map((m: any) => m.id), 'found by contact email').toEqual([m2Id]);
+  expect(data(await get(`status=APPROVED&q=${encodeURIComponent(biz)}`)).totalElements, 'status filter still applies').toBe(0);
+  expect(data(await get('q=%25')).totalElements, 'a % is matched literally').toBe(0);
+  const page = data(await get('size=20')).content.map((m: any) => Date.parse(m.createdAt));
+  expect(page, 'newest first').toEqual([...page].sort((a, b) => b - a));
 });
 
 test('admin approval requires ADMIN; admin approves merchant 1', async () => {
