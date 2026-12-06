@@ -29,6 +29,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -88,8 +89,8 @@ class CourierLocationServiceTest {
     }
 
     @Test
-    @DisplayName("Without an active delivery nothing is stored or shared")
-    void ignoredWhenNotOnActiveDelivery() {
+    @DisplayName("Without an active delivery nothing is stored or shown to customers; the fix goes to dispatch only (D13)")
+    void idleFixGoesToDispatchOnly() {
         when(stateRepository.findByCourierIdAndStatusIn(eq(COURIER), any())).thenReturn(List.of());
 
         CourierLocationUpdateResponse response = service.recordLocation(COURIER, fix(NOW));
@@ -98,6 +99,7 @@ class CourierLocationServiceTest {
         verify(locationRepository, never()).save(any());
         verify(realtimePublisher, never()).publishLocationAfterCommit(any());
         verify(realtimePublisher, never()).publishDispatchLocationAfterCommit(any(), any());
+        verify(realtimePublisher).publishDispatchLocationAfterCommit(eq(COURIER), anyDouble(), anyDouble(), eq(NOW));
     }
 
     @Test

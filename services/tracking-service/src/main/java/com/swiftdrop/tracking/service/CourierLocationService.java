@@ -60,7 +60,10 @@ public class CourierLocationService {
         List<ParcelTrackingState> activeParcels = stateRepository.findByCourierIdAndStatusIn(
                 courierId, ParcelTrackingState.LOCATION_SHARING_STATUSES);
         if (activeParcels.isEmpty()) {
-            // Not on an active delivery: nothing is stored or shared.
+            // Not on an active delivery: nothing is stored here and no customer sees it. The fix goes to dispatch
+            // only, which keeps it for matching while the courier is on duty (D13) and drops it otherwise.
+            realtimePublisher.publishDispatchLocationAfterCommit(courierId, request.latitude(), request.longitude(),
+                    request.recordedAt());
             return new CourierLocationUpdateResponse(false, 0);
         }
 

@@ -15,14 +15,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import com.swiftdrop.dispatch.client.CourierDirectoryClient;
+import com.swiftdrop.dispatch.client.CourierSnapshot;
+import com.swiftdrop.dispatch.service.ProximityMatchingService;
+
 import java.time.Clock;
 import java.time.Instant;
 
 /**
  * Keeps {@code courier_status_cache} positions current from tracking-service, so candidate
- * ranking and auto-dispatch can use distance. tracking-service only reports a courier while
- * they are on an active delivery. Positions are best effort: a malformed or older one is
- * dropped, never retried.
+ * ranking and auto-dispatch can use distance (D13). Only on-duty couriers' positions are kept: the
+ * courier directory is asked on each fix, an off-duty courier's fix is dropped and any position held
+ * for them is cleared. Positions are best effort: a malformed or older one is dropped, never retried.
  */
 @Component
 public class CourierLocationEventConsumer {
@@ -33,16 +37,21 @@ public class CourierLocationEventConsumer {
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
+    private final CourierDirectoryClient directory;
+
     @Autowired
-    public CourierLocationEventConsumer(CourierStatusCacheRepository cacheRepository, ObjectMapper objectMapper) {
-        this(cacheRepository, objectMapper, Clock.systemUTC());
+    public CourierLocationEventConsumer(CourierStatusCacheRepository cacheRepository, ObjectMapper objectMapper,
+                                        CourierDirectoryClient directory) {
+        this(cacheRepository, objectMapper, directory, Clock.systemUTC());
     }
 
     CourierLocationEventConsumer(CourierStatusCacheRepository cacheRepository,
                                  ObjectMapper objectMapper,
+                                 CourierDirectoryClient directory,
                                  Clock clock) {
         this.cacheRepository = cacheRepository;
         this.objectMapper = objectMapper;
+        this.directory = directory;
         this.clock = clock;
     }
 
@@ -81,7 +90,27 @@ public class CourierLocationEventConsumer {
         // A device clock ahead of ours must not make a position look fresher than it is.
         Instant at = recordedAt == null || recordedAt.isAfter(now) ? now : recordedAt;
 
-        CourierStatusCache cache = cacheRepository.findById(courierId).orElseGet(() -> {
+        CourierSnapshot onDuty;
+        try {
+            onDuty = directory.findOnDuty(courierId).orElse(null);
+        } catch (RuntimeException ex) {
+            log.warn("Dropping courier location for [{}]: courier directory unavailable ({})", courierId, ex.getMessage());
+            return;
+        }
+        java.util.Optional<CourierStatusCache> existing = cacheRepository.findById(courierId);
+        if (onDuty == null) {
+            // Off duty: keep no position for them.
+            existing.filter(c -> c.getCurrentLatitude() != null || Boolean.TRUE.equals(c.getIsAvailable())).ifPresent(c -> {
+                c.setCurrentLatitude(null);
+                c.setCurrentLongitude(null);
+                c.setLastLocationUpdatedAt(null);
+                c.setIsOnline(false);
+                c.setIsAvailable(false);
+                cacheRepository.save(c);
+            });
+            return;
+        }
+        CourierStatusCache cache = existing.orElseGet(() -> {
             CourierStatusCache created = new CourierStatusCache();
             created.setCourierId(courierId);
             return created;
@@ -89,6 +118,12 @@ public class CourierLocationEventConsumer {
         if (cache.getLastLocationUpdatedAt() != null && !at.isAfter(cache.getLastLocationUpdatedAt())) {
             return; // out of order
         }
+        cache.setIsOnline(true);
+        cache.setIsAvailable(true);
+        if (onDuty.name() != null) {
+            cache.setCourierName(onDuty.name());
+        }
+        cache.setVehicleType(ProximityMatchingService.capabilityOf(onDuty.vehicleType()));
         cache.setCurrentLatitude(BigDecimal.valueOf(lat.asDouble()).setScale(7, RoundingMode.HALF_UP));
         cache.setCurrentLongitude(BigDecimal.valueOf(lng.asDouble()).setScale(7, RoundingMode.HALF_UP));
         cache.setLastLocationUpdatedAt(at);

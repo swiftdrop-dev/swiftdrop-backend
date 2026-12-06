@@ -63,6 +63,20 @@ public class CourierDirectoryClient {
     }
 
     /**
+     * The courier when they are on duty (available and linked to an Auth user); empty when off duty or unknown.
+     * Usable without a calling user (service credential), e.g. from a message listener.
+     */
+    public java.util.Optional<CourierSnapshot> findOnDuty(String courierId) {
+        String requestedId = requireCourierId(courierId);
+        CourierSnapshot snapshot = fetch("/api/v1/couriers/{id}", true, CourierSnapshot.class, requestedId);
+        if (snapshot == null || !snapshot.matches(requestedId) || !snapshot.isLinkedToUser()
+                || !Boolean.TRUE.equals(snapshot.available())) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(snapshot);
+    }
+
+    /**
      * The full courier directory, read with the calling dispatcher's token. The service credential
      * is deliberately not allowed to list the fleet. Entries without a linked user cannot be dispatched to.
      */

@@ -21,10 +21,10 @@ public class CourierStatusCache {
     @Column(name = "courier_id", nullable = false, length = 64)
     private String courierId;
 
-    @Column(name = "courier_name", nullable = false)
+    @Column(name = "courier_name")
     private String courierName;
 
-    @Column(name = "courier_phone", nullable = false, length = 32)
+    @Column(name = "courier_phone", length = 32)
     private String courierPhone;
 
     @Enumerated(EnumType.STRING)

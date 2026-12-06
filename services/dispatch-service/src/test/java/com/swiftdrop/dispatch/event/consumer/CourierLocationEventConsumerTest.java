@@ -1,7 +1,10 @@
 package com.swiftdrop.dispatch.event.consumer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.swiftdrop.dispatch.client.CourierDirectoryClient;
+import com.swiftdrop.dispatch.client.CourierSnapshot;
 import com.swiftdrop.dispatch.entity.CourierStatusCache;
+import com.swiftdrop.dispatch.entity.enums.VehicleType;
 import com.swiftdrop.dispatch.repository.CourierStatusCacheRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -27,8 +30,14 @@ class CourierLocationEventConsumerTest {
     private static final Instant NOW = Instant.parse("2026-12-04T10:00:00Z");
 
     private final CourierStatusCacheRepository repository = mock(CourierStatusCacheRepository.class);
+    private final CourierDirectoryClient directory = mock(CourierDirectoryClient.class);
     private final CourierLocationEventConsumer consumer = new CourierLocationEventConsumer(
-            repository, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
+            repository, new ObjectMapper(), directory, Clock.fixed(NOW, ZoneOffset.UTC));
+
+    {
+        when(directory.findOnDuty("courier-1")).thenReturn(Optional.of(
+                new CourierSnapshot("cou_1", true, "courier-1", "Kamal", null, "MOTORCYCLE", 4.5)));
+    }
 
     private static Message message(String json) {
         return new Message(json.getBytes(StandardCharsets.UTF_8), new MessageProperties());
@@ -80,6 +89,49 @@ class CourierLocationEventConsumerTest {
         consumer.handleCourierLocation(message("not json"));
         consumer.handleCourierLocation(message("{\"courierId\":\"courier-1\",\"latitude\":200,\"longitude\":79.8}"));
         consumer.handleCourierLocation(message("{\"latitude\":6.9,\"longitude\":79.8}"));
+
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void anOnDutyCourierIsMarkedAvailableForAutoDispatch() {
+        when(repository.findById("courier-1")).thenReturn(Optional.empty());
+
+        consumer.handleCourierLocation(message("{\"courierId\":\"courier-1\",\"latitude\":6.9,\"longitude\":79.8}"));
+
+        ArgumentCaptor<CourierStatusCache> saved = ArgumentCaptor.forClass(CourierStatusCache.class);
+        verify(repository).save(saved.capture());
+        assertThat(saved.getValue().getIsAvailable()).isTrue();
+        assertThat(saved.getValue().getIsOnline()).isTrue();
+        assertThat(saved.getValue().getCourierName()).isEqualTo("Kamal");
+        assertThat(saved.getValue().getVehicleType()).isEqualTo(VehicleType.MOTORCYCLE);
+    }
+
+    @Test
+    void anOffDutyCouriersFixIsDroppedAndTheirOldPositionCleared() {
+        when(directory.findOnDuty("courier-2")).thenReturn(Optional.empty());
+        CourierStatusCache held = new CourierStatusCache();
+        held.setCourierId("courier-2");
+        held.setCurrentLatitude(new BigDecimal("6.9"));
+        held.setCurrentLongitude(new BigDecimal("79.8"));
+        held.setLastLocationUpdatedAt(NOW.minusSeconds(60));
+        held.setIsAvailable(true);
+        when(repository.findById("courier-2")).thenReturn(Optional.of(held));
+
+        consumer.handleCourierLocation(message("{\"courierId\":\"courier-2\",\"latitude\":7.1,\"longitude\":79.9}"));
+
+        ArgumentCaptor<CourierStatusCache> saved = ArgumentCaptor.forClass(CourierStatusCache.class);
+        verify(repository).save(saved.capture());
+        assertThat(saved.getValue().getCurrentLatitude()).isNull();
+        assertThat(saved.getValue().getLastLocationUpdatedAt()).isNull();
+        assertThat(saved.getValue().getIsAvailable()).isFalse();
+    }
+
+    @Test
+    void aFixIsDroppedWhenTheDirectoryCannotSayWhetherTheCourierIsOnDuty() {
+        when(directory.findOnDuty("courier-3")).thenThrow(new IllegalStateException("directory down"));
+
+        consumer.handleCourierLocation(message("{\"courierId\":\"courier-3\",\"latitude\":6.9,\"longitude\":79.8}"));
 
         verify(repository, never()).save(any());
     }
