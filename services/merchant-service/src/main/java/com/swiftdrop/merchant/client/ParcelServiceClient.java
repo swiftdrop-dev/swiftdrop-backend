@@ -77,9 +77,20 @@ public class ParcelServiceClient {
             String paymentMethod,
             String fromZoneCode,
             String toZoneCode,
-            String recipientEmail
+            String recipientEmail,
+            GeoPoint pickupPoint,
+            GeoPoint deliveryPoint
     ) {
         Map<String, Object> request = new HashMap<>();
+        // D13: pins only when the merchant gave them; never geocoded from the address text.
+        if (pickupPoint != null) {
+            request.put("pickupLatitude", pickupPoint.latitude());
+            request.put("pickupLongitude", pickupPoint.longitude());
+        }
+        if (deliveryPoint != null) {
+            request.put("deliveryLatitude", deliveryPoint.latitude());
+            request.put("deliveryLongitude", deliveryPoint.longitude());
+        }
         request.put("recipientName", recipientName);
         request.put("recipientPhone", recipientPhone);
         request.put("recipientAddress", recipientAddress);

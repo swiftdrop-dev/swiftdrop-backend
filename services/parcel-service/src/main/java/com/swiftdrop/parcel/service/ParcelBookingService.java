@@ -72,6 +72,9 @@ public class ParcelBookingService {
         parcel.setSenderName(blankToNull(request.senderName()));
         parcel.setSenderPhone(blankToNull(request.senderPhone()));
         parcel.setPickupAddress(request.pickupAddress());
+        // D13: the pins exactly as given (validated as pairs inside Sri Lanka); never geocoded or defaulted.
+        parcel.setPickupLocation(request.pickupLatitude(), request.pickupLongitude());
+        parcel.setDeliveryLocation(request.deliveryLatitude(), request.deliveryLongitude());
         parcel.setWeightKg(request.weightKg());
         parcel.setParcelSize(request.parcelSize() != null ? request.parcelSize() : "STANDARD");
         parcel.setDescription(request.description());
@@ -94,6 +97,10 @@ public class ParcelBookingService {
         event.setSenderId(saved.getSenderId());
         event.setPickupAddress(saved.getPickupAddress());
         event.setDeliveryAddress(saved.getRecipientAddress());
+        event.setPickupLatitude(saved.getPickupLatitude());
+        event.setPickupLongitude(saved.getPickupLongitude());
+        event.setDeliveryLatitude(saved.getDeliveryLatitude());
+        event.setDeliveryLongitude(saved.getDeliveryLongitude());
         event.setWeightKg(saved.getWeightKg());
         event.setParcelSize(saved.getParcelSize());
         event.setFragile(saved.getFragile());

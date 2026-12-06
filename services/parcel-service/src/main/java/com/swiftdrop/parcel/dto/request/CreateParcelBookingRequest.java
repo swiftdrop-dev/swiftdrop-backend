@@ -49,6 +49,36 @@ public record CreateParcelBookingRequest(
         @jakarta.validation.constraints.NotBlank(message = "Recipient email is required: the delivery code is emailed to the recipient")
         @Email(message = "Recipient email must be a valid email address")
         @Size(max = 254, message = "Recipient email must be at most 254 characters")
-        String recipientEmail
+        String recipientEmail,
+
+        /* D13: optional map pins. Each pair is given together or not at all, and must lie in Sri Lanka. */
+        BigDecimal pickupLatitude,
+        BigDecimal pickupLongitude,
+        BigDecimal deliveryLatitude,
+        BigDecimal deliveryLongitude
 ) {
+    /** The booking as it was before map pins (no coordinates). */
+    public CreateParcelBookingRequest(String recipientName, String recipientPhone, String recipientAddress,
+                                      String pickupAddress, String description, BigDecimal weightKg, String parcelSize,
+                                      Boolean fragile, String paymentMethod, BigDecimal totalFee, String senderName,
+                                      String senderPhone, String fromZoneCode, String toZoneCode, String deliveryType,
+                                      String recipientEmail) {
+        this(recipientName, recipientPhone, recipientAddress, pickupAddress, description, weightKg, parcelSize, fragile,
+                paymentMethod, totalFee, senderName, senderPhone, fromZoneCode, toZoneCode, deliveryType, recipientEmail,
+                null, null, null, null);
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @jakarta.validation.constraints.AssertTrue(message = "pickupLatitude and pickupLongitude must be given together and lie in Sri Lanka "
+            + "(latitude 5.8 to 10.0, longitude 79.4 to 82.0)")
+    public boolean isPickupLocationValid() {
+        return com.swiftdrop.parcel.geo.SriLankaLocation.isValidPair(pickupLatitude, pickupLongitude);
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @jakarta.validation.constraints.AssertTrue(message = "deliveryLatitude and deliveryLongitude must be given together and lie in Sri Lanka "
+            + "(latitude 5.8 to 10.0, longitude 79.4 to 82.0)")
+    public boolean isDeliveryLocationValid() {
+        return com.swiftdrop.parcel.geo.SriLankaLocation.isValidPair(deliveryLatitude, deliveryLongitude);
+    }
 }

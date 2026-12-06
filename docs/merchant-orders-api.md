@@ -21,6 +21,7 @@ order instead of booking a second parcel.
 | `recipient.email` / `recipientEmail` | **yes** | The delivery code (OTP) is emailed here. The courier needs it from the recipient to complete the delivery, so orders without it are refused. Max 254 characters. |
 | `pickupAddress` | **yes** | `{street, city, district, postalCode}`; street, city and district are required, postal code is optional. `district` must be one of Sri Lanka's 25 districts: it decides the pricing and dispatch zone. Text-only addresses (`pickupAddressText`) are refused. |
 | `deliveryAddress` | **yes** | Same shape and rules as `pickupAddress`. |
+| `pickupAddress.latitude` / `.longitude` (and the same on `deliveryAddress`) | no | Map pin, as a pair inside Sri Lanka (latitude 5.8–10.0, longitude 79.4–82.0). With a pickup pin the order can be offered to the nearest courier automatically; without one, a dispatcher assigns it from couriers in the pickup zone. Half a pin or a point outside Sri Lanka is refused with `400`. |
 | `weightKg` | yes | At least 0.01. |
 | `size` | no | `STANDARD` by default. |
 | `description`, `declaredValue`, `fragile`, `specialInstructions` | no | |

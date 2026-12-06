@@ -66,6 +66,18 @@ public class Parcel {
     @Column(name = "pickup_address", length = 500)
     private String pickupAddress;
 
+    @Column(name = "pickup_latitude", precision = 10, scale = 7)
+    private java.math.BigDecimal pickupLatitude;
+
+    @Column(name = "pickup_longitude", precision = 10, scale = 7)
+    private java.math.BigDecimal pickupLongitude;
+
+    @Column(name = "delivery_latitude", precision = 10, scale = 7)
+    private java.math.BigDecimal deliveryLatitude;
+
+    @Column(name = "delivery_longitude", precision = 10, scale = 7)
+    private java.math.BigDecimal deliveryLongitude;
+
     @Column(name = "weight_kg", precision = 6, scale = 2)
     private java.math.BigDecimal weightKg;
 
@@ -145,6 +157,12 @@ public class Parcel {
     public String getSenderEmail() { return senderEmail; }
     public String getPickupAddress() { return pickupAddress; }
     public java.math.BigDecimal getWeightKg() { return weightKg; }
+    public java.math.BigDecimal getPickupLatitude() { return pickupLatitude; }
+    public java.math.BigDecimal getPickupLongitude() { return pickupLongitude; }
+    public java.math.BigDecimal getDeliveryLatitude() { return deliveryLatitude; }
+    public java.math.BigDecimal getDeliveryLongitude() { return deliveryLongitude; }
+    public void setPickupLocation(java.math.BigDecimal latitude, java.math.BigDecimal longitude) { this.pickupLatitude = latitude; this.pickupLongitude = longitude; }
+    public void setDeliveryLocation(java.math.BigDecimal latitude, java.math.BigDecimal longitude) { this.deliveryLatitude = latitude; this.deliveryLongitude = longitude; }
     public String getParcelSize() { return parcelSize; }
     public String getDescription() { return description; }
     public Boolean getFragile() { return fragile; }

@@ -104,6 +104,15 @@ public class MerchantOrderService {
         }
         ServiceZones.codeFor("pickupAddress", request.getEffectivePickupDistrict());
         ServiceZones.codeFor("deliveryAddress", request.getEffectiveDeliveryDistrict());
+        requirePinInSriLanka("pickupAddress", request.getPickupAddress().point());
+        requirePinInSriLanka("deliveryAddress", request.getDeliveryAddress().point());
+    }
+
+    private static void requirePinInSriLanka(String field, com.swiftdrop.merchant.client.GeoPoint point) {
+        if (point != null && !point.isInSriLanka()) {
+            throw new IllegalArgumentException(field + ".latitude and " + field + ".longitude must be given together and lie in "
+                    + "Sri Lanka (latitude 5.8 to 10.0, longitude 79.4 to 82.0)");
+        }
     }
 
     private static void requireRecipientEmail(MerchantOrderCreateRequest request) {
@@ -157,7 +166,9 @@ public class MerchantOrderService {
                 request.getEffectivePaymentMethod(),
                 ServiceZones.codeFor("pickupAddress", request.getEffectivePickupDistrict()),
                 ServiceZones.codeFor("deliveryAddress", request.getEffectiveDeliveryDistrict()),
-                request.getEffectiveRecipientEmail()
+                request.getEffectiveRecipientEmail(),
+                request.getPickupAddress().point(),
+                request.getDeliveryAddress().point()
         );
         // Parcel-service prices the booking with pricing-service; its fee is the authoritative one.
         BigDecimal calculatedFee = bookResult.totalFee();

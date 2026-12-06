@@ -79,16 +79,19 @@ class ParcelServiceClientTest {
     }
 
     @Test
-    void recipientEmailIsForwardedOnlyWhenGiven() throws Exception {
+    void recipientEmailAndMapPinsAreForwardedOnlyWhenGiven() throws Exception {
         AtomicReference<String> captured = new AtomicReference<>();
         ParcelServiceClient client = clientAnswering(201,
                 "{\"id\":\"prc_1\",\"trackingNumber\":\"SWF-2026-1\",\"status\":\"CREATED\",\"totalFee\":450}", captured);
         client.bookParcel("42c7e74e-3bf3-45fb-8423-6818000b32bf", "Alice", "+94770000000", "Drop St, Galle",
                 "Pickup St, Colombo", "Shoes", new BigDecimal("1.5"), "STANDARD", false, "COD",
-                "ZONE_WP_COLOMBO", "ZONE_SP_GALLE", "alice@example.test");
-        assertThat(captured.get()).contains("\"recipientEmail\":\"alice@example.test\"");
+                "ZONE_WP_COLOMBO", "ZONE_SP_GALLE", "alice@example.test",
+                new GeoPoint(new BigDecimal("6.9022"), new BigDecimal("79.8612")), null);
+        assertThat(captured.get()).contains("\"recipientEmail\":\"alice@example.test\"")
+                .contains("\"pickupLatitude\":6.9022").contains("\"pickupLongitude\":79.8612")
+                .doesNotContain("deliveryLatitude");
         book(client);
-        assertThat(captured.get()).doesNotContain("recipientEmail");
+        assertThat(captured.get()).doesNotContain("recipientEmail").doesNotContain("Latitude");
     }
 
     @Test
@@ -119,7 +122,7 @@ class ParcelServiceClientTest {
     private static ParcelServiceClient.BookParcelResult book(ParcelServiceClient client) {
         return client.bookParcel("42c7e74e-3bf3-45fb-8423-6818000b32bf", "Alice", "+94770000000", "Drop St, Galle",
                 "Pickup St, Colombo", "Shoes", new BigDecimal("1.5"), "STANDARD", false, "COD",
-                "ZONE_WP_COLOMBO", "ZONE_SP_GALLE", null);
+                "ZONE_WP_COLOMBO", "ZONE_SP_GALLE", null, null, null);
     }
 
     private ParcelServiceClient clientAnswering(int status, String response, AtomicReference<String> captured) throws IOException {

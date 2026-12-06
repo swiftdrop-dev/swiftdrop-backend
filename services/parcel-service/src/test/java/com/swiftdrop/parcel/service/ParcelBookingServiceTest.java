@@ -156,4 +156,38 @@ class ParcelBookingServiceTest {
         verifyNoInteractions(outboxEventService);
         verifyNoInteractions(applicationEventPublisher);
     }
+
+    @Test
+    void mapPinsAreStoredAndSentToDispatchExactlyAsGiven() {
+        CreateParcelBookingRequest request = new CreateParcelBookingRequest(
+                "Nimal Silva", "+94771234567", "12 Temple Rd, Kandy", "45 Galle Rd, Colombo 03", "Tea", new BigDecimal("1.00"),
+                "STANDARD", false, "COD", null, null, null, "ZONE_WP_COLOMBO", "ZONE_CP_KANDY", "STANDARD", "nimal@example.test",
+                new BigDecimal("6.9022000"), new BigDecimal("79.8612000"), new BigDecimal("7.2906"), new BigDecimal("80.6337"));
+        when(parcelRepository.save(any(Parcel.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Parcel saved = parcelBookingService.bookParcel(request, "cust-101");
+
+        assertEquals(new BigDecimal("6.9022000"), saved.getPickupLatitude());
+        assertEquals(new BigDecimal("80.6337"), saved.getDeliveryLongitude());
+        ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+        verify(outboxEventService).saveEvent(eq("PARCEL"), eq(saved.getId()), eq("PARCEL_CREATED"), payload.capture());
+        assertTrue(payload.getValue().contains("\"pickupLatitude\":6.9022000"), payload.getValue());
+        assertTrue(payload.getValue().contains("\"pickupLongitude\":79.8612000"), payload.getValue());
+        assertTrue(payload.getValue().contains("\"deliveryLatitude\":7.2906"), payload.getValue());
+    }
+
+    @Test
+    void withoutAPinNothingIsInventedForDispatch() {
+        CreateParcelBookingRequest request = new CreateParcelBookingRequest(
+                "Nimal Silva", "+94771234567", "12 Temple Rd, Kandy", "45 Galle Rd, Colombo 03", "Tea", new BigDecimal("1.00"),
+                "STANDARD", false, "COD", null, null, null, "ZONE_WP_COLOMBO", "ZONE_CP_KANDY", "STANDARD", "nimal@example.test");
+        when(parcelRepository.save(any(Parcel.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Parcel saved = parcelBookingService.bookParcel(request, "cust-101");
+
+        assertNull(saved.getPickupLatitude());
+        ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+        verify(outboxEventService).saveEvent(eq("PARCEL"), eq(saved.getId()), eq("PARCEL_CREATED"), payload.capture());
+        assertFalse(payload.getValue().matches("(?s).*\"pickupLatitude\":[0-9].*"), payload.getValue());
+    }
 }
