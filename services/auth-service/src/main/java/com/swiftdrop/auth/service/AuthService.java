@@ -17,6 +17,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final com.swiftdrop.auth.security.GoogleTokenVerifier googleTokenVerifier;
+    private long maxSessionMs = 7L * 24 * 60 * 60 * 1000;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
@@ -35,12 +36,41 @@ public class AuthService {
         this.googleTokenVerifier = googleTokenVerifier;
     }
 
+    /** How long after sign-in a session may be renewed (jwt.max-session-ms, default 7 days). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMaxSessionMs(@org.springframework.beans.factory.annotation.Value("${jwt.max-session-ms:604800000}") long maxSessionMs) {
+        this.maxSessionMs = maxSessionMs;
+    }
+
+
+    /** Emails are compared and stored trimmed and lower-cased (D14). */
+    public static String normalizeEmail(String email) {
+        return email == null ? null : email.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * The account for an already normalised email. Accounts stored before normalisation may differ in case, so
+     * fall back to a case-insensitive match, but only when it is unambiguous: if older rows differ only in case,
+     * no account is chosen (sign-in fails the same way as an unknown email) rather than picking one.
+     */
+    private java.util.Optional<User> findByEmailAnyCase(String email) {
+        if (email == null || email.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        var exact = userRepository.findByEmail(email);
+        if (exact.isPresent()) {
+            return exact;
+        }
+        var matches = userRepository.findAllByEmailIgnoreCase(email);
+        return matches.size() == 1 ? java.util.Optional.of(matches.get(0)) : java.util.Optional.empty();
+    }
 
     // ── Register ─────────────────────────────────────────────
 
     public AuthResponse register(RegisterRequest request) {
-        // 1. Duplicate email check
-        if (userRepository.existsByEmail(request.getEmail())) {
+        // 1. Duplicate email check, ignoring case and surrounding spaces (D14)
+        String email = normalizeEmail(request.getEmail());
+        if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new IllegalArgumentException("Email already registered.");
         }
 
@@ -52,7 +82,7 @@ public class AuthService {
         String hashedPassword = passwordEncoder.encode(request.getPassword());
         User user = new User(
                 request.getName(),
-                request.getEmail(),
+                email,
                 hashedPassword,
                 request.getPhone(),
                 role,
@@ -66,7 +96,7 @@ public class AuthService {
             response.setPendingApproval(true);
             return response;
         }
-        String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
+        String token = issueToken(user, java.time.Instant.now());
         return buildAuthResponse(token, user);
     }
 
@@ -75,7 +105,7 @@ public class AuthService {
     public AuthResponse login(LoginRequest request) {
         // 1. Find user — deliberately use the same error message for both
         //    "user not found" and "wrong password" to prevent user enumeration
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = findByEmailAnyCase(normalizeEmail(request.getEmail()))
                 .orElseThrow(() -> new IllegalArgumentException("Invalid email or password."));
 
         // 2. Verify password
@@ -92,7 +122,7 @@ public class AuthService {
         }
 
         // 4. Generate JWT and return response
-        String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
+        String token = issueToken(user, java.time.Instant.now());
         return buildAuthResponse(token, user);
     }
 
@@ -117,7 +147,7 @@ public class AuthService {
         }
 
         String googleSub = claims.subject();
-        String email = claims.email().toLowerCase().trim();
+        String email = normalizeEmail(claims.email());
 
         // 3. Check if user exists by provider identity
         User user = userRepository.findByProviderAndProviderId("google", googleSub).orElse(null);
@@ -129,7 +159,7 @@ public class AuthService {
             }
         } else {
             // Check if user exists by email (Account Linking scenario)
-            user = userRepository.findByEmail(email).orElse(null);
+            user = findByEmailAnyCase(email).orElse(null);
 
             if (user != null) {
                 // Account already exists with this email
@@ -154,7 +184,7 @@ public class AuthService {
                     user = userRepository.saveAndFlush(user);
                 } catch (org.springframework.dao.DataIntegrityViolationException ex) {
                     user = userRepository.findByProviderAndProviderId("google", googleSub)
-                            .or(() -> userRepository.findByEmail(email))
+                            .or(() -> findByEmailAnyCase(email))
                             .orElseThrow(() -> ex);
                     if (!user.isActive()) {
                         throw new com.swiftdrop.auth.exception.AccountDeactivatedException("Account is deactivated. Please contact support.");
@@ -183,7 +213,7 @@ public class AuthService {
                     user = userRepository.saveAndFlush(user);
                 } catch (org.springframework.dao.DataIntegrityViolationException ex) {
                     user = userRepository.findByProviderAndProviderId("google", googleSub)
-                            .or(() -> userRepository.findByEmail(email))
+                            .or(() -> findByEmailAnyCase(email))
                             .orElseThrow(() -> ex);
                     if (!user.isActive()) {
                         throw new com.swiftdrop.auth.exception.AccountDeactivatedException("Account is deactivated. Please contact support.");
@@ -193,7 +223,7 @@ public class AuthService {
         }
 
         // 4. Issue SwiftDrop application JWT
-        String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
+        String token = issueToken(user, java.time.Instant.now());
         return buildAuthResponse(token, user);
     }
 
@@ -230,6 +260,12 @@ public class AuthService {
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new com.swiftdrop.auth.exception.ResourceNotFoundException("User not found: " + userId));
+        if (user.isActive() != active) {
+            // D25: tokens issued before the deactivation stop working and reactivation does not bring them back.
+            // Reactivating bumps the version too, so tokens issued after it are newer than anything the gateway
+            // cached while the account was inactive, and it re-reads the state instead of refusing them.
+            user.revokeIssuedTokens();
+        }
         user.setActive(active);
         User saved = userRepository.save(user);
         return toAdminResponse(saved);
@@ -246,6 +282,10 @@ public class AuthService {
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new com.swiftdrop.auth.exception.ResourceNotFoundException("User not found: " + userId));
+        if (user.getRole() != newRole) {
+            // D25: a token still names the old role, so tokens issued before the change stop working.
+            user.revokeIssuedTokens();
+        }
         user.setRole(newRole);
         User saved = userRepository.save(user);
         return toAdminResponse(saved);
@@ -275,6 +315,39 @@ public class AuthService {
                 user.isActive() ? "ACTIVE" : "DEACTIVATED",
                 user.getCreatedAt()
         );
+    }
+
+    // ── Token renewal and revocation state (D25) ─────────────
+
+    /**
+     * A fresh token for a still-valid one, so a 1-hour token does not sign people out every hour. Refused when the
+     * account is gone or inactive, when the token predates a revocation (older token version), and once the session
+     * is older than its cap: then the user signs in again.
+     */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public AuthResponse refresh(String userId, int tokenVersion, java.time.Instant authTime) {
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null || !user.isActive()) {
+            throw new com.swiftdrop.auth.exception.TokenRefreshRefusedException("Your account is not active. Please sign in again.");
+        }
+        if (tokenVersion < user.getTokenVersion()) {
+            throw new com.swiftdrop.auth.exception.TokenRefreshRefusedException("Your session was ended because your account changed. Please sign in again.");
+        }
+        if (authTime.plusMillis(maxSessionMs).isBefore(java.time.Instant.now())) {
+            throw new com.swiftdrop.auth.exception.TokenRefreshRefusedException("Your session has expired. Please sign in again.");
+        }
+        return buildAuthResponse(issueToken(user, authTime), user);
+    }
+
+    /** What the gateway needs to accept or refuse a token: is the account active, and its current token version. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public java.util.Optional<com.swiftdrop.auth.dto.response.TokenStateResponse> tokenState(String userId) {
+        return userRepository.findById(userId)
+                .map(u -> new com.swiftdrop.auth.dto.response.TokenStateResponse(u.isActive(), u.getTokenVersion()));
+    }
+
+    private String issueToken(User user, java.time.Instant authTime) {
+        return jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name(), user.getTokenVersion(), authTime);
     }
 
     // ── Helpers ──────────────────────────────────────────────

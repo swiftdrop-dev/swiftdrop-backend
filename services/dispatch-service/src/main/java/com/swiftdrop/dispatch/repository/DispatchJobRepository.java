@@ -31,6 +31,10 @@ public interface DispatchJobRepository extends JpaRepository<DispatchJob, UUID> 
 
     List<DispatchJob> findByStatusIn(Collection<DispatchStatus> statuses);
 
+    /** D13: auto-dispatch only considers jobs with a pickup pin, oldest first (unpinned jobs never block the batch). */
+    Page<DispatchJob> findByStatusInAndPickupLatitudeIsNotNullAndPickupLongitudeIsNotNullOrderByCreatedAtAsc(
+            Collection<DispatchStatus> statuses, Pageable pageable);
+
     List<DispatchJob> findByCourierIdAndStatusIn(String courierId, Collection<DispatchStatus> statuses);
 
     long countByCourierIdAndStatusIn(String courierId, Collection<DispatchStatus> statuses);
@@ -44,19 +48,24 @@ public interface DispatchJobRepository extends JpaRepository<DispatchJob, UUID> 
     @Query(
             value = """
                     select j from DispatchJob j
-                    left join j.zone z
                     where j.status in :statuses
-                      and (:zoneCode is null or z.zoneCode = :zoneCode)
+                      and (:zoneCode is null or j.zoneCode = :zoneCode)
+                      and (lower(j.trackingNumber) like :pattern escape '\\'
+                           or lower(j.pickupCity) like :pattern escape '\\'
+                           or lower(j.deliveryCity) like :pattern escape '\\')
                     """,
             countQuery = """
                     select count(j) from DispatchJob j
-                    left join j.zone z
                     where j.status in :statuses
-                      and (:zoneCode is null or z.zoneCode = :zoneCode)
+                      and (:zoneCode is null or j.zoneCode = :zoneCode)
+                      and (lower(j.trackingNumber) like :pattern escape '\\'
+                           or lower(j.pickupCity) like :pattern escape '\\'
+                           or lower(j.deliveryCity) like :pattern escape '\\')
                     """
     )
     Page<DispatchJob> findUnassignedByZone(@Param("statuses") Collection<DispatchStatus> statuses,
                                            @Param("zoneCode") String zoneCode,
+                                           @Param("pattern") String pattern,
                                            Pageable pageable);
 
     long countByStatus(DispatchStatus status);

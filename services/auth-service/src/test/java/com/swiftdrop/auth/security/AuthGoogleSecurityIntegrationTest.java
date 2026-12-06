@@ -167,6 +167,22 @@ class AuthGoogleSecurityIntegrationTest {
     }
 
     @Test
+    @DisplayName("D14: Google sign-in links a legacy mixed-case account instead of creating a case-duplicate")
+    void googleSignInMatchesALegacyMixedCaseAccount() throws Exception {
+        User legacy = userRepository.save(new User("Legacy", "Legacy.User@SwiftDrop.lk",
+                passwordEncoder.encode("pw-legacy-1"), "0771234567", Role.merchant, true));
+        tokenVerifier.setNextClaims(new GoogleUserClaims("google_sub_legacy", "  legacy.user@swiftdrop.lk ", true, "Legacy", null));
+
+        mockMvc.perform(post("/api/v1/auth/google")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new GoogleAuthRequest("valid.legacy.token"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(legacy.getId()))
+                .andExpect(jsonPath("$.role").value("merchant"));
+        assertEquals(1, userRepository.findAllByEmailIgnoreCase("legacy.user@swiftdrop.lk").size());
+    }
+
+    @Test
     @DisplayName("Test 3: Existing linked Google user can log in again")
     void existingLinkedGoogleUserCanLogIn() throws Exception {
         User user = new User("Linked User", "linked@swiftdrop.lk", passwordEncoder.encode("pw123"), null, Role.customer, true, "google", "sub_linked_888");

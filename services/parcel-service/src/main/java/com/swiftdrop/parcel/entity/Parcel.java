@@ -46,6 +46,10 @@ public class Parcel {
     @Column(name = "recipient_address", length = 500)
     private String recipientAddress;
 
+    /** Optional; where the delivery OTP is emailed (D11). */
+    @Column(name = "recipient_email", length = 254)
+    private String recipientEmail;
+
     @Column(name = "sender_id", length = 64)
     private String senderId;
 
@@ -55,8 +59,24 @@ public class Parcel {
     @Column(name = "sender_phone", length = 32)
     private String senderPhone;
 
+    /** The booking customer's account email; the delivery OTP goes here when there is no recipient email (D11). */
+    @Column(name = "sender_email", length = 254)
+    private String senderEmail;
+
     @Column(name = "pickup_address", length = 500)
     private String pickupAddress;
+
+    @Column(name = "pickup_latitude", precision = 10, scale = 7)
+    private java.math.BigDecimal pickupLatitude;
+
+    @Column(name = "pickup_longitude", precision = 10, scale = 7)
+    private java.math.BigDecimal pickupLongitude;
+
+    @Column(name = "delivery_latitude", precision = 10, scale = 7)
+    private java.math.BigDecimal deliveryLatitude;
+
+    @Column(name = "delivery_longitude", precision = 10, scale = 7)
+    private java.math.BigDecimal deliveryLongitude;
 
     @Column(name = "weight_kg", precision = 6, scale = 2)
     private java.math.BigDecimal weightKg;
@@ -133,8 +153,16 @@ public class Parcel {
     public String getSenderId() { return senderId; }
     public String getSenderName() { return senderName; }
     public String getSenderPhone() { return senderPhone; }
+    public String getRecipientEmail() { return recipientEmail; }
+    public String getSenderEmail() { return senderEmail; }
     public String getPickupAddress() { return pickupAddress; }
     public java.math.BigDecimal getWeightKg() { return weightKg; }
+    public java.math.BigDecimal getPickupLatitude() { return pickupLatitude; }
+    public java.math.BigDecimal getPickupLongitude() { return pickupLongitude; }
+    public java.math.BigDecimal getDeliveryLatitude() { return deliveryLatitude; }
+    public java.math.BigDecimal getDeliveryLongitude() { return deliveryLongitude; }
+    public void setPickupLocation(java.math.BigDecimal latitude, java.math.BigDecimal longitude) { this.pickupLatitude = latitude; this.pickupLongitude = longitude; }
+    public void setDeliveryLocation(java.math.BigDecimal latitude, java.math.BigDecimal longitude) { this.deliveryLatitude = latitude; this.deliveryLongitude = longitude; }
     public String getParcelSize() { return parcelSize; }
     public String getDescription() { return description; }
     public Boolean getFragile() { return fragile; }
@@ -147,6 +175,8 @@ public class Parcel {
     public void setSenderId(String senderId) { this.senderId = senderId; }
     public void setSenderName(String senderName) { this.senderName = senderName; }
     public void setSenderPhone(String senderPhone) { this.senderPhone = senderPhone; }
+    public void setRecipientEmail(String recipientEmail) { this.recipientEmail = recipientEmail; }
+    public void setSenderEmail(String senderEmail) { this.senderEmail = senderEmail; }
     public void setPickupAddress(String pickupAddress) { this.pickupAddress = pickupAddress; }
     public void setWeightKg(java.math.BigDecimal weightKg) { this.weightKg = weightKg; }
     public void setParcelSize(String parcelSize) { this.parcelSize = parcelSize; }

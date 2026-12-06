@@ -63,6 +63,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     response.sendError(HttpServletResponse.SC_FORBIDDEN, "Account is deactivated or does not exist.");
                     return;
                 }
+                if (jwtUtil.extractTokenVersion(token) < userOpt.get().getTokenVersion()) {
+                    // D25: issued before a deactivation or role change.
+                    SecurityContextHolder.clearContext();
+                    response.setHeader("WWW-Authenticate", "Bearer");
+                    response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Session ended: please sign in again.");
+                    return;
+                }
             } catch (Exception e) {
                 SecurityContextHolder.clearContext();
                 response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Authentication verification service temporarily unavailable.");

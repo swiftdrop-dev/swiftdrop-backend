@@ -3,7 +3,7 @@ WORKDIR /workspace
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 COPY src/ src/
-RUN --mount=type=cache,target=/root/.m2 chmod +x mvnw && ./mvnw clean package -DskipTests -B
+RUN --mount=type=cache,target=/root/.m2,sharing=locked chmod +x mvnw && ./mvnw clean package -DskipTests -B
 RUN cat > /tmp/HttpProbe.java <<'EOF'
 public final class HttpProbe {
     public static void main(String[] args) throws Exception {

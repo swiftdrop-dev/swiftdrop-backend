@@ -15,6 +15,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class GatewayProxyControllerTest {
 
+    /** D25: every account in these tests is active at version 0; revocation itself is tested in JwtAuthenticationFilterTest. */
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.swiftdrop.gateway.security.TokenStateSource tokenStates;
+
+    @org.junit.jupiter.api.BeforeEach
+    void everyAccountIsActive() {
+        org.mockito.Mockito.when(tokenStates.fetch(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(java.util.Optional.of(new com.swiftdrop.gateway.security.TokenState(true, 0)));
+    }
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -65,6 +75,16 @@ class GatewayProxyControllerTest {
                         .header(HttpHeaders.AUTHORIZATION, createTestBearer("disp@example.test", "dispatcher"))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void singularMerchantAliasIsNotProxied() throws Exception {
+        // The /api/v1/merchant/** alias only reached a duplicate order path and the undeployed webhook-service.
+        for (String path : new String[] {"/api/v1/merchant/orders", "/api/v1/merchant/webhooks", "/api/v1/merchant/webhooks/deliveries"}) {
+            mockMvc.perform(get(path)
+                            .header(HttpHeaders.AUTHORIZATION, createTestBearer("merchant@example.test", "merchant")))
+                    .andExpect(status().isNotFound());
+        }
     }
 
     @Test

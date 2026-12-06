@@ -13,7 +13,14 @@ public class MerchantOrderCreateRequest {
     @JsonAlias({"reference", "orderRef", "merchant_order_ref"})
     private String merchantOrderRef;
 
+    @jakarta.validation.Valid
     private MerchantRecipientRequest recipient;
+
+    /** Required (or recipient.email): the parcel's delivery code is emailed here. */
+    @JsonAlias({"recipient_email", "receiverEmail"})
+    @jakarta.validation.constraints.Email(message = "Recipient email must be a valid email address")
+    @jakarta.validation.constraints.Size(max = 254, message = "Recipient email must be at most 254 characters")
+    private String recipientEmail;
 
     @JsonAlias({"recipient_name", "receiverName"})
     private String recipientName;
@@ -62,14 +69,29 @@ public class MerchantOrderCreateRequest {
         if (recipient != null && recipient.name() != null && !recipient.name().isBlank()) {
             return recipient.name().trim();
         }
-        return recipientName != null ? recipientName.trim() : "Valued Customer";
+        return blankToNull(recipientName);
     }
 
     public String getEffectiveRecipientPhone() {
         if (recipient != null && recipient.phone() != null && !recipient.phone().isBlank()) {
             return recipient.phone().trim();
         }
-        return recipientPhone != null ? recipientPhone.trim() : "+94770000000";
+        return blankToNull(recipientPhone);
+    }
+
+    public String getEffectiveRecipientEmail() {
+        if (recipient != null && recipient.email() != null && !recipient.email().isBlank()) {
+            return recipient.email().trim();
+        }
+        return recipientEmail != null && !recipientEmail.isBlank() ? recipientEmail.trim() : null;
+    }
+
+    public String getRecipientEmail() {
+        return recipientEmail;
+    }
+
+    public void setRecipientEmail(String recipientEmail) {
+        this.recipientEmail = recipientEmail;
     }
 
     public String getEffectivePickupAddress() {
@@ -77,7 +99,7 @@ public class MerchantOrderCreateRequest {
             String formatted = pickupAddress.toFormattedString();
             if (!formatted.isBlank()) return formatted;
         }
-        return pickupAddressText != null && !pickupAddressText.isBlank() ? pickupAddressText.trim() : "Merchant Warehouse";
+        return blankToNull(pickupAddressText);
     }
 
     public String getEffectiveDeliveryAddress() {
@@ -85,35 +107,63 @@ public class MerchantOrderCreateRequest {
             String formatted = deliveryAddress.toFormattedString();
             if (!formatted.isBlank()) return formatted;
         }
-        return deliveryAddressText != null && !deliveryAddressText.isBlank() ? deliveryAddressText.trim() : "Recipient Address";
+        return blankToNull(deliveryAddressText);
     }
 
     public String getEffectivePickupCity() {
         if (pickupAddress != null && pickupAddress.city() != null && !pickupAddress.city().isBlank()) {
             return pickupAddress.city().trim();
         }
-        return "Colombo";
+        return null;
     }
 
     public String getEffectivePickupDistrict() {
         if (pickupAddress != null && pickupAddress.district() != null && !pickupAddress.district().isBlank()) {
             return pickupAddress.district().trim();
         }
-        return "Colombo";
+        return null;
     }
 
     public String getEffectiveDeliveryCity() {
         if (deliveryAddress != null && deliveryAddress.city() != null && !deliveryAddress.city().isBlank()) {
             return deliveryAddress.city().trim();
         }
-        return "Colombo";
+        return null;
     }
 
     public String getEffectiveDeliveryDistrict() {
         if (deliveryAddress != null && deliveryAddress.district() != null && !deliveryAddress.district().isBlank()) {
             return deliveryAddress.district().trim();
         }
-        return "Colombo";
+        return null;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /**
+     * What a new order is missing (D36): nothing is filled in for the merchant. The addresses must be structured
+     * (street, city, district) because the district decides the price and the dispatch zone (D20).
+     */
+    public java.util.List<String> missingRequiredFields() {
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        if (getEffectiveRecipientName() == null) missing.add("recipient.name (or recipientName)");
+        if (getEffectiveRecipientPhone() == null) missing.add("recipient.phone (or recipientPhone)");
+        addressGaps("pickupAddress", pickupAddress, pickupAddressText, missing);
+        addressGaps("deliveryAddress", deliveryAddress, deliveryAddressText, missing);
+        return missing;
+    }
+
+    private static void addressGaps(String field, MerchantOrderAddressRequest address, String text, java.util.List<String> missing) {
+        if (address == null) {
+            missing.add(field + " (street, city and district" + (text != null && !text.isBlank()
+                    ? "; a text-only address cannot be priced or dispatched)" : ")"));
+            return;
+        }
+        if (address.street() == null || address.street().isBlank()) missing.add(field + ".street");
+        if (address.city() == null || address.city().isBlank()) missing.add(field + ".city");
+        if (address.district() == null || address.district().isBlank()) missing.add(field + ".district");
     }
 
     public String getEffectiveSize() {

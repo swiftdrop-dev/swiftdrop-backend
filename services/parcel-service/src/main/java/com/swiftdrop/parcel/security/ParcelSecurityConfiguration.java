@@ -55,6 +55,10 @@ public class ParcelSecurityConfiguration {
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info", "/error", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/internal/v1/**").denyAll()
                         .requestMatchers("/api/v1/parcels/admin/**").hasAnyRole("ADMIN", "DISPATCHER", "STAFF")
+                        // D16: customers book their own parcels; merchants book through the merchant order API,
+                        // which calls here as merchant-service (role merchant_service, never issued to users).
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/parcels", "/api/v1/parcels/")
+                            .hasAnyRole("CUSTOMER", "MERCHANT_SERVICE")
                         .anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, failure) -> {

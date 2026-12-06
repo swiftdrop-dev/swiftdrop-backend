@@ -40,8 +40,10 @@ public class CustomerParcelController {
     public ResponseEntity<ParcelBookingResponse> bookParcel(
             @Valid @RequestBody CreateParcelBookingRequest request) {
 
-        String senderId = resolveUserId();
-        Parcel saved = parcelBookingService.bookParcel(request, senderId);
+        UserPrincipal booker = CurrentUser.require();
+        // Only a customer's own account email may receive the delivery OTP; service callers have none (D11).
+        String senderEmail = "customer".equals(booker.getRole()) ? booker.getEmail() : null;
+        Parcel saved = parcelBookingService.bookParcel(request, booker.getId().toString(), senderEmail);
         ParcelBookingResponse response = toBookingResponse(saved);
         return ResponseEntity.created(URI.create("/api/v1/parcels/" + saved.getId())).body(response);
     }

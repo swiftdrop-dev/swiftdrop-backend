@@ -23,6 +23,7 @@ import java.util.UUID;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -84,6 +85,28 @@ class ParcelSecurityIntegrationTest {
         mockMvc.perform(get("/api/v1/parcels/admin/all")
                         .header("Authorization", "Bearer " + validToken("customer")))
                 .andExpect(status().isForbidden());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "D16: {0} cannot book with POST /api/v1/parcels (403)")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"merchant", "courier", "dispatcher", "admin", "staff"})
+    void onlyCustomersAndMerchantServiceMayBook(String role) throws Exception {
+        mockMvc.perform(post("/api/v1/parcels")
+                        .header("Authorization", "Bearer " + validToken(role))
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/parcels/")
+                        .header("Authorization", "Bearer " + validToken(role))
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "D16: {0} passes security on POST /api/v1/parcels (an empty body is then 400)")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"customer", "merchant_service"})
+    void customerAndMerchantServiceReachBookingValidation(String role) throws Exception {
+        mockMvc.perform(post("/api/v1/parcels")
+                        .header("Authorization", "Bearer " + validToken(role))
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

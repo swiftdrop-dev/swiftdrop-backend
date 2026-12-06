@@ -33,16 +33,21 @@ public class RealtimePublisher {
     }
 
     /**
-     * Feeds dispatch-service's courier ranking with the position of a courier who is on an
-     * active delivery (the only time a location is recorded at all). Sent as a plain map so
+     * Feeds dispatch-service's courier ranking with a courier's position. Sent as a plain map so
      * the consumer does not need this service's classes.
      */
     public void publishDispatchLocationAfterCommit(String courierId, CourierLocationView location) {
+        publishDispatchLocationAfterCommit(courierId, location.latitude(), location.longitude(), location.recordedAt());
+    }
+
+    /** The same dispatch-only feed for a courier who is not on a delivery: nothing reaches customers. */
+    public void publishDispatchLocationAfterCommit(String courierId, double latitude, double longitude,
+                                                   java.time.Instant recordedAt) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("courierId", courierId);
-        payload.put("latitude", location.latitude());
-        payload.put("longitude", location.longitude());
-        payload.put("recordedAt", location.recordedAt().toString());
+        payload.put("latitude", latitude);
+        payload.put("longitude", longitude);
+        payload.put("recordedAt", recordedAt.toString());
         AfterCommit.run(() -> send(RabbitMqConfig.EXCHANGE_NAME, DISPATCH_LOCATION_ROUTING_KEY, payload));
     }
 

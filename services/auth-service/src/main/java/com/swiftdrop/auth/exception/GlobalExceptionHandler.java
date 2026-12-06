@@ -46,6 +46,12 @@ public class GlobalExceptionHandler {
         return errorResponse(HttpStatus.FORBIDDEN, ex.getMessage());
     }
 
+    // ── Token renewal refused (D25): the client must sign in again ──
+    @ExceptionHandler(TokenRefreshRefusedException.class)
+    public ResponseEntity<Map<String, Object>> handleRefreshRefused(TokenRefreshRefusedException ex) {
+        return errorResponse(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
     // ── Google OAuth token validation failure ────────────────
     @ExceptionHandler(GoogleTokenValidationException.class)
     public ResponseEntity<Map<String, Object>> handleGoogleTokenValidation(

@@ -153,7 +153,10 @@ class AutoDispatchEngineTest {
         UUID secondId = UUID.randomUUID();
         second.setId(secondId);
         second.setStatus(DispatchStatus.PENDING_DISPATCH);
-        when(jobRepository.findByStatusIn(any(), any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(job, second)));
+        second.setPickupLatitude(new BigDecimal("6.93"));
+        second.setPickupLongitude(new BigDecimal("79.86"));
+        when(jobRepository.findByStatusInAndPickupLatitudeIsNotNullAndPickupLongitudeIsNotNullOrderByCreatedAtAsc(any(), any(PageRequest.class)))
+                .thenReturn(new PageImpl<>(List.of(job, second)));
         when(jobRepository.findById(jobId)).thenThrow(new IllegalStateException("database blip"));
         when(jobRepository.findById(secondId)).thenReturn(Optional.of(second));
         when(proximityMatchingService.findBestCandidates(any(), any(), any(), any(), any()))
@@ -161,6 +164,18 @@ class AutoDispatchEngineTest {
         when(jobService.autoAssign(eq(secondId), anySet(), anyMap())).thenReturn(true);
 
         assertThat(autoDispatchEngine.runAutoDispatchBatch()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("D13: a job without a pickup pin is never auto-assigned")
+    void noAutoAssignWithoutAPickupPin() {
+        job.setPickupLatitude(null);
+        job.setPickupLongitude(null);
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(job));
+
+        assertThat(autoDispatchEngine.autoAssignJob(jobId)).isFalse();
+        verify(proximityMatchingService, never()).findBestCandidates(any(), any(), any(), any(), any());
+        verify(jobService, never()).autoAssign(any(), anySet(), anyMap());
     }
 
     private static CourierCandidateResponse candidate(String courierId, String distance) {

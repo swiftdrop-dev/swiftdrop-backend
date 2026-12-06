@@ -71,7 +71,11 @@ class SseProxyControllerTest {
     }
 
     private SseProxyController controller(String trackingUrl, String notificationUrl) {
-        return new SseProxyController(HttpClient.newHttpClient(), trackingUrl, notificationUrl, Duration.ofSeconds(5));
+        return new SseProxyController(HttpClient.newHttpClient(), trackingUrl, notificationUrl, Duration.ofSeconds(5),
+                new com.swiftdrop.gateway.security.TokenRevocationCheck(
+                        id -> java.util.Optional.of(new com.swiftdrop.gateway.security.TokenState(true, 0)),
+                        java.time.Clock.systemUTC(), Duration.ofSeconds(30), Duration.ofMinutes(5), 100),
+                java.time.Clock.systemUTC());
     }
 
     private static String drain(ResponseEntity<StreamingResponseBody> response) throws Exception {
@@ -148,5 +152,34 @@ class SseProxyControllerTest {
 
         assertThat(response.getStatusCode().value()).isEqualTo(503);
         assertThat(drain(response)).contains("DOWNSTREAM_SERVICE_UNAVAILABLE");
+    }
+
+    @Test
+    @DisplayName("D25: an open stream ends at its next re-check once the user's token is revoked")
+    void streamClosesAfterRevocation() throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AuthenticatedJwtPrincipal("user-42", "customer", "c@x.lk", 0), null, List.of()));
+        // Each reading of this clock is 21 s after the last, so every chunk triggers a re-check.
+        java.time.Clock ticking = new java.time.Clock() {
+            private java.time.Instant now = java.time.Instant.parse("2026-12-06T00:00:00Z");
+            @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            @Override public java.time.Clock withZone(java.time.ZoneId z) { return this; }
+            @Override public synchronized java.time.Instant instant() { now = now.plusSeconds(21); return now; }
+        };
+        java.util.concurrent.atomic.AtomicBoolean revoked = new java.util.concurrent.atomic.AtomicBoolean();
+        var check = new com.swiftdrop.gateway.security.TokenRevocationCheck(
+                id -> java.util.Optional.of(new com.swiftdrop.gateway.security.TokenState(!revoked.get(), revoked.get() ? 1 : 0)),
+                ticking, Duration.ofSeconds(1), Duration.ofMinutes(5), 100);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/tracking/TRK-1/stream");
+        request.addHeader("Authorization", "Bearer token-123");
+
+        var allowed = new SseProxyController(HttpClient.newHttpClient(), upstreamUrl, "http://unused", Duration.ofSeconds(5), check, ticking)
+                .proxyStream(request);
+        assertThat(drain(allowed)).contains("\"s\":1").contains("\"s\":2");
+
+        revoked.set(true);
+        var ended = new SseProxyController(HttpClient.newHttpClient(), upstreamUrl, "http://unused", Duration.ofSeconds(5), check, ticking)
+                .proxyStream(request);
+        assertThat(drain(ended)).as("nothing relayed after revocation").isEmpty();
     }
 }

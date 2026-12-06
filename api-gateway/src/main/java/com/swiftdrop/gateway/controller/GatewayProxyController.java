@@ -141,7 +141,6 @@ public class GatewayProxyController {
 
     @RequestMapping(value = {
             "/api/v1/merchants/**",
-            "/api/v1/merchant/**",
             "/api/v1/dispatch/**",
             "/api/v1/auth/**",
             "/api/v1/parcels/**",
@@ -177,8 +176,7 @@ public class GatewayProxyController {
 
         String targetBaseUrl;
 
-        if (path.equals("/api/v1/merchants") || path.startsWith("/api/v1/merchants/")
-                || path.equals("/api/v1/merchant") || path.startsWith("/api/v1/merchant/")) {
+        if (path.equals("/api/v1/merchants") || path.startsWith("/api/v1/merchants/")) {
             targetBaseUrl = merchantServiceUrl;
         } else if (path.equals("/api/v1/dispatch") || path.startsWith("/api/v1/dispatch/")) {
             targetBaseUrl = dispatchServiceUrl;

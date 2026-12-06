@@ -83,7 +83,7 @@ kubectl wait --for=condition=ready pod --all -n swiftdrop --timeout=180s
 Run all backend microservices, RabbitMQ, and frontend together:
 
 ```bash
-# 1. Prepare environment variables
+# 1. Prepare environment variables (defaults use the local postgres container)
 cp .env.example .env
 
 # 2. Build and run in detached mode
@@ -91,6 +91,15 @@ docker compose up -d --build
 
 # 3. Check container status
 docker compose ps
+```
+
+The stack runs against the local `postgres` container by default. The
+`db-target-guard` service stops the stack from booting if any database setting
+points at a Neon host. To use Neon on purpose, keep its settings in a separate
+env file and opt in explicitly:
+
+```bash
+SWIFTDROP_ALLOW_NEON=true docker compose --env-file <neon env file> up -d
 ```
 
 To stop all backend containers:

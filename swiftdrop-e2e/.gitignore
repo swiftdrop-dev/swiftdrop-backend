@@ -1,0 +1,7 @@
+# Generated local secrets and run output; never commit.
+.env.local
+artifacts/
+reports/
+node_modules/
+test-results/
+playwright-report/

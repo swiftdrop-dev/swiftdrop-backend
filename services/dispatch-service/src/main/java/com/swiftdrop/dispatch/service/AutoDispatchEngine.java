@@ -128,7 +128,8 @@ public class AutoDispatchEngine {
 
     /** @return the number of jobs offered to a courier */
     public int runAutoDispatchBatch() {
-        List<UUID> jobIds = jobRepository.findByStatusIn(UNASSIGNED, PageRequest.of(0, 20))
+        List<UUID> jobIds = jobRepository
+                .findByStatusInAndPickupLatitudeIsNotNullAndPickupLongitudeIsNotNullOrderByCreatedAtAsc(UNASSIGNED, PageRequest.of(0, 20))
                 .getContent().stream().map(DispatchJob::getId).toList();
         int dispatched = 0;
         for (UUID jobId : jobIds) {
@@ -146,6 +147,10 @@ public class AutoDispatchEngine {
     boolean autoAssignJob(UUID jobId) {
         DispatchJob job = jobRepository.findById(jobId).orElse(null);
         if (job == null || !UNASSIGNED.contains(job.getStatus())) {
+            return false;
+        }
+        if (job.getPickupLatitude() == null || job.getPickupLongitude() == null) {
+            // D13: without a pickup pin there is no distance to rank by; a dispatcher assigns it from the zone.
             return false;
         }
         Set<String> excluded = new HashSet<>();

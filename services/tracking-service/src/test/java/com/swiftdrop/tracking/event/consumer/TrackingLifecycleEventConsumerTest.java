@@ -65,6 +65,21 @@ class TrackingLifecycleEventConsumerTest {
     }
 
     @Test
+    void handleEvent_IgnoresDispatchJobCreated_SoBookingIsConfirmedOnce() throws Exception {
+        // D7: dispatch.dispatchjobcreatedevent payload, as DispatchJobService publishes it.
+        Map<String, Object> payload = Map.of(
+                "jobId", "8f0c7c1e-0000-4000-8000-000000000001",
+                "parcelId", "a21cd844-4514-3d31-86eb-7bdd22630d4d",
+                "trackingNumber", "TRK-001",
+                "status", "PENDING_DISPATCH"
+        );
+
+        consumer.handleDeliveryLifecycleEvent(objectMapper.writeValueAsString(payload));
+
+        verify(repository, never()).save(any());
+    }
+
+    @Test
     void handleEvent_SkipsDuplicateEventId_Idempotently() throws Exception {
         Map<String, Object> payload = Map.of(
                 "eventId", "evt-existing-456",

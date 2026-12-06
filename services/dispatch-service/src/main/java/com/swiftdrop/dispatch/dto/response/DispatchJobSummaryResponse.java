@@ -203,4 +203,9 @@ public class DispatchJobSummaryResponse {
     public void setCourierLongitude(BigDecimal courierLongitude) {
         this.courierLongitude = courierLongitude;
     }
+
+    /** D13: false when the booking had no map pin; candidates then come from the dispatch zone only. */
+    public boolean isPickupLocationKnown() {
+        return getPickupLatitude() != null && getPickupLongitude() != null;
+    }
 }

@@ -32,6 +32,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @AutoConfigureMockMvc
 class GatewaySecurityIntegrationTest {
 
+    /** D25: every account in these tests is active at version 0; revocation itself is tested in JwtAuthenticationFilterTest. */
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.swiftdrop.gateway.security.TokenStateSource tokenStates;
+
+    @org.junit.jupiter.api.BeforeEach
+    void everyAccountIsActive() {
+        org.mockito.Mockito.when(tokenStates.fetch(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(java.util.Optional.of(new com.swiftdrop.gateway.security.TokenState(true, 0)));
+    }
+
     private static final String SECRET = "test-only-gateway-jwt-key-material-at-least-32-bytes";
     private static final String TEST_PATH = "/__test/security-principal";
 

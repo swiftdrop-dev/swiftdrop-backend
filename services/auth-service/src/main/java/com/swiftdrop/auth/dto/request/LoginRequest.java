@@ -15,12 +15,13 @@ public class LoginRequest {
     public LoginRequest() {}
 
     public LoginRequest(String email, String password) {
-        this.email = email;
+        this.email = com.swiftdrop.auth.service.AuthService.normalizeEmail(email);
         this.password = password;
     }
 
     public String getEmail() { return email; }
-    public void setEmail(String email) { this.email = email; }
+    /** Trimmed and lower-cased before validation (D14). */
+    public void setEmail(String email) { this.email = com.swiftdrop.auth.service.AuthService.normalizeEmail(email); }
 
     public String getPassword() { return password; }
     public void setPassword(String password) { this.password = password; }

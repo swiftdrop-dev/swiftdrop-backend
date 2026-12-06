@@ -73,6 +73,71 @@ class DispatchQueueQueryTest {
     }
 
     @Test
+    void zoneFilterUsesTheBookedZoneCodeEvenWithoutADispatchZoneRow() {
+        // D35: zones are owned by pricing-service; dispatch_zones is not populated with them.
+        assertThat(zoneRepository.findByZoneCode("ZONE_WP_COLOMBO")).isEmpty();
+        jobService.createJob(request("SWF-Z-1", "ZONE_WP_COLOMBO"));
+        jobService.createJob(request("SWF-Z-2", " ZONE_WP_COLOMBO "));
+        jobService.createJob(request("SWF-Z-3", "ZONE_CP_KANDY"));
+        jobService.createJob(request("SWF-Z-4", null));
+
+        Page<DispatchJobSummaryResponse> colombo = jobService.getUnassignedJobs("ZONE_WP_COLOMBO", PageRequest.of(0, 10));
+        assertThat(colombo.getTotalElements()).isEqualTo(2);
+        assertThat(colombo.getContent())
+                .extracting(DispatchJobSummaryResponse::getTrackingNumber)
+                .containsExactlyInAnyOrder("SWF-Z-1", "SWF-Z-2");
+        assertThat(colombo.getContent()).allSatisfy(job -> assertThat(job.getZoneCode()).isEqualTo("ZONE_WP_COLOMBO"));
+        assertThat(jobService.getUnassignedJobs("ZONE_CP_KANDY", PageRequest.of(0, 10)).getTotalElements()).isEqualTo(1);
+        assertThat(jobService.getUnassignedJobs(null, PageRequest.of(0, 10)).getTotalElements()).isEqualTo(4);
+    }
+
+    @Test
+    void searchCoversEveryWaitingJobNotOnlyTheCurrentPage() {
+        // D27: the queue page searched only the 20 jobs it had loaded.
+        DispatchZone colombo = zone("ZONE-SEARCH");
+        Instant start = Instant.parse("2026-01-01T00:00:00Z");
+        for (int i = 0; i < 30; i++) {
+            saveJob(colombo, "SWF-Q-" + i, DispatchStatus.PENDING_DISPATCH, null, null);
+            DispatchJob job = jobRepository.findByTrackingNumber("SWF-Q-" + i).orElseThrow();
+            job.setCreatedAt(start.plusSeconds(i));
+            if (i == 0) job.setPickupCity("Jaffna");
+            if (i == 1) job.setDeliveryCity("Hambantota");
+            jobRepository.save(job);
+        }
+        saveJob(colombo, "SWF-Q-DONE", DispatchStatus.ACCEPTED, "courier-1", null);
+
+        Page<DispatchJobSummaryResponse> firstPage = jobService.getUnassignedJobs(null, null, PageRequest.of(0, 20));
+        assertThat(firstPage.getContent().get(0).getTrackingNumber()).as("newest first").isEqualTo("SWF-Q-29");
+        assertThat(firstPage.getContent()).extracting(DispatchJobSummaryResponse::getTrackingNumber).doesNotContain("SWF-Q-0");
+
+        assertThat(jobService.getUnassignedJobs(null, " swf-q-0 ", PageRequest.of(0, 20)).getContent())
+                .extracting(DispatchJobSummaryResponse::getTrackingNumber).containsExactly("SWF-Q-0");
+        assertThat(jobService.getUnassignedJobs("ZONE-SEARCH", "JAFFNA", PageRequest.of(0, 20)).getContent())
+                .extracting(DispatchJobSummaryResponse::getTrackingNumber).containsExactly("SWF-Q-0");
+        assertThat(jobService.getUnassignedJobs(null, "hambantota", PageRequest.of(0, 20)).getContent())
+                .extracting(DispatchJobSummaryResponse::getTrackingNumber).containsExactly("SWF-Q-1");
+        assertThat(jobService.getUnassignedJobs("ZONE-OTHER", "jaffna", PageRequest.of(0, 20)).getTotalElements()).isZero();
+        assertThat(jobService.getUnassignedJobs(null, "swf-q-done", PageRequest.of(0, 20)).getTotalElements())
+                .as("assigned jobs are not in the queue").isZero();
+        assertThat(jobService.getUnassignedJobs(null, "%", PageRequest.of(0, 20)).getTotalElements()).as("wildcards are literal").isZero();
+        assertThat(jobService.getUnassignedJobs(null, "", PageRequest.of(1, 20)).getContent()).hasSize(10);
+    }
+
+    private static com.swiftdrop.dispatch.dto.request.CreateDispatchJobRequest request(String trackingNumber, String zoneCode) {
+        var request = new com.swiftdrop.dispatch.dto.request.CreateDispatchJobRequest();
+        request.setParcelId(UUID.randomUUID());
+        request.setTrackingNumber(trackingNumber);
+        request.setMerchantId(UUID.randomUUID());
+        request.setZoneCode(zoneCode);
+        request.setPickupStreetAddress("1 Pickup Street");
+        request.setPickupCity("Colombo");
+        request.setDeliveryStreetAddress("2 Delivery Street");
+        request.setDeliveryCity("Kandy");
+        request.setParcelWeightKg(new BigDecimal("1.50"));
+        return request;
+    }
+
+    @Test
     void activeAssignmentsIncludeJobsBeyondTheFirstHundred() {
         for (int index = 0; index < 101; index++) {
             saveJob(null, "SWF-ACTIVE-" + index, DispatchStatus.ACCEPTED,

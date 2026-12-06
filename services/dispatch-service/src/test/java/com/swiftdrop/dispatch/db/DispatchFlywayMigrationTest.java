@@ -48,6 +48,7 @@ class DispatchFlywayMigrationTest {
         assertThat(column("dispatch_assignments", "courier_id")).isEqualTo("varchar|64|NO");
         assertThat(column("courier_status_cache", "courier_id")).isEqualTo("varchar|64|NO");
         assertThat(column("dispatch_jobs", "total_fee")).isEqualTo("numeric|12|YES");
+        assertThat(column("dispatch_jobs", "zone_code")).isEqualTo("varchar|50|YES");
         assertThat(column("dispatch_jobs", "pickup_latitude")).endsWith("|YES");
         assertThat(column("dispatch_jobs", "pickup_longitude")).endsWith("|YES");
         assertThat(column("dispatch_jobs", "delivery_latitude")).endsWith("|YES");

@@ -117,6 +117,11 @@ spec:
                 secretKeyRef:
                   name: swiftdrop-secrets
                   key: JWT_SECRET
+            - name: GATEWAY_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: GATEWAY_SERVICE_TOKEN
             - name: CORS_ALLOWED_ORIGINS
               valueFrom:
                 configMapKeyRef:

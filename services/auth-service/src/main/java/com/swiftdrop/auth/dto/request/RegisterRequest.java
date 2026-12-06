@@ -29,7 +29,8 @@ public class RegisterRequest {
     public void setName(String name) { this.name = name; }
 
     public String getEmail() { return email; }
-    public void setEmail(String email) { this.email = email; }
+    /** Trimmed and lower-cased before validation (D14). */
+    public void setEmail(String email) { this.email = com.swiftdrop.auth.service.AuthService.normalizeEmail(email); }
 
     public String getPassword() { return password; }
     public void setPassword(String password) { this.password = password; }

@@ -25,6 +25,15 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, UU
 
     Optional<MerchantOrder> findByMerchantIdAndParcelId(UUID merchantId, String parcelId);
 
+    /** The order for a parcel, locked for the status update (D22). */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select o from MerchantOrder o where o.parcelId = :parcelId")
+    java.util.List<MerchantOrder> lockByParcelId(@org.springframework.data.repository.query.Param("parcelId") String parcelId);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select o from MerchantOrder o where o.trackingNumber = :trackingNumber")
+    java.util.List<MerchantOrder> lockByTrackingNumber(@org.springframework.data.repository.query.Param("trackingNumber") String trackingNumber);
+
     Page<MerchantOrder> findByMerchantIdOrderByCreatedAtDesc(UUID merchantId, Pageable pageable);
 
     @Query("SELECT o FROM MerchantOrder o WHERE o.merchant.id = :merchantId " +

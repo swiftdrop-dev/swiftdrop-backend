@@ -1,0 +1,55 @@
+name: e2e
+
+# API journeys against the full stack in Docker Compose, on every pull request.
+# The stack uses its own throwaway local database and secrets (stack-local.sh); nothing points at Neon.
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api-journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: swiftdrop-e2e
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the frontend next to the backend (compose builds it from ../swiftdrop-frontend)
+        working-directory: .
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          repo=https://github.com/swiftdrop-dev/swiftdrop-frontend.git
+          if git ls-remote --exit-code --heads "$repo" "$BRANCH" >/dev/null; then ref="$BRANCH"; else ref=main; fi
+          echo "frontend: $ref"
+          git clone --depth 1 --branch "$ref" "$repo" ../swiftdrop-frontend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: swiftdrop-e2e/package-lock.json
+      - run: npm ci
+      - name: Start the stack (build, migrate, wait for health)
+        run: scripts/stack-local.sh up
+      - name: API journeys
+        run: ./run-e2e.sh -- --project=smoke --project=contracts --project=access --project=journeys
+      - name: Stack logs on failure
+        if: failure()
+        run: docker compose --project-directory .. -f ../docker-compose.yml -f compose.e2e.yml --env-file .env.local logs --no-color --tail=300 > artifacts/stack.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-evidence
+          path: swiftdrop-e2e/artifacts/
+          retention-days: 14
+      - name: Stop the stack
+        if: always()
+        run: scripts/stack-local.sh down

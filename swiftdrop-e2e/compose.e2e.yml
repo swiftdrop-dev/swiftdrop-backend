@@ -1,0 +1,10 @@
+# Test-environment-only overrides, layered on ../docker-compose.yml by scripts/stack-local.sh.
+# Never use this file for a shared or production deployment.
+services:
+  merchant-service:
+    environment:
+      # Lets merchant webhooks reach the harness receiver on the host (tests/journeys, src/webhook-receiver.ts).
+      MERCHANT_WEBHOOK_ALLOW_LOCALHOST: "true"
+      MERCHANT_WEBHOOK_ALLOW_INSECURE_HTTP: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

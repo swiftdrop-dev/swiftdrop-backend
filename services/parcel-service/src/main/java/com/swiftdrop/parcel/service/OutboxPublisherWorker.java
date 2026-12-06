@@ -10,6 +10,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,20 +30,48 @@ public class OutboxPublisherWorker {
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisherWorker.class);
     private static final int MAX_RETRIES = 5;
 
+    /** Rows read per batch (the repository query's limit). */
+    static final int BATCH_SIZE = 50;
+    /**
+     * D39: while batches come back full, keep publishing in the same cycle, up to this many batches (500 events),
+     * then yield until the next cycle. A burst no longer holds back live events by a minute or more.
+     */
+    static final int MAX_BATCHES_PER_CYCLE = 10;
+
     private final OutboxEventRepository outboxEventRepository;
     private final RabbitTemplate rabbitTemplate;
+    private final TransactionOperations transactions;
 
-    public OutboxPublisherWorker(OutboxEventRepository outboxEventRepository, RabbitTemplate rabbitTemplate) {
+    @Autowired
+    public OutboxPublisherWorker(OutboxEventRepository outboxEventRepository, RabbitTemplate rabbitTemplate,
+                                 PlatformTransactionManager transactionManager) {
+        this(outboxEventRepository, rabbitTemplate, new TransactionTemplate(transactionManager));
+    }
+
+    OutboxPublisherWorker(OutboxEventRepository outboxEventRepository, RabbitTemplate rabbitTemplate,
+                          TransactionOperations transactions) {
         this.outboxEventRepository = outboxEventRepository;
         this.rabbitTemplate = rabbitTemplate;
+        this.transactions = transactions;
     }
 
     @Scheduled(fixedDelayString = "${outbox.publisher.delay-ms:5000}", initialDelayString = "${outbox.publisher.initial-delay-ms:5000}")
-    @Transactional
     public void publishPendingEvents() {
+        for (int batch = 0; batch < MAX_BATCHES_PER_CYCLE; batch++) {
+            // Each batch commits on its own, so a long drain does not hold one transaction open.
+            Boolean more = transactions.execute(status -> publishBatch());
+            if (!Boolean.TRUE.equals(more)) {
+                return;
+            }
+        }
+        log.info("Outbox still has pending events after {} batches; continuing next cycle", MAX_BATCHES_PER_CYCLE);
+    }
+
+    /** Publishes up to BATCH_SIZE pending events, oldest first; true if the batch was full and fully published. */
+    boolean publishBatch() {
         List<OutboxEvent> pending = outboxEventRepository.findTop50ByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING);
         if (pending.isEmpty()) {
-            return;
+            return false;
         }
 
         log.debug("Found {} pending parcel outbox events to publish", pending.size());
@@ -64,10 +96,12 @@ public class OutboxPublisherWorker {
                     log.warn("Failed to publish parcel outbox event [id={}, retry={}/{}]: {}",
                             event.getId(), retries, MAX_RETRIES, ex.getMessage());
                 }
-                break; // Stop batch on broker connection failure to allow next scheduled cycle to retry
+                outboxEventRepository.saveAll(pending);
+                return false; // Stop on broker failure; the next scheduled cycle retries
             }
         }
         outboxEventRepository.saveAll(pending);
+        return pending.size() >= BATCH_SIZE;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -75,7 +109,8 @@ public class OutboxPublisherWorker {
     public void handleParcelBooked(ParcelBookedApplicationEvent event) {
         log.debug("Parcel booking transaction committed for id={}. Triggering immediate outbox publication.", event.parcelId());
         try {
-            publishPendingEvents();
+            // One batch only: the booking request should not wait for a backlog; the scheduled worker drains it.
+            publishBatch();
         } catch (Exception e) {
             log.warn("Immediate outbox publication attempt encountered an issue; scheduled worker will retry: {}", e.getMessage());
         }

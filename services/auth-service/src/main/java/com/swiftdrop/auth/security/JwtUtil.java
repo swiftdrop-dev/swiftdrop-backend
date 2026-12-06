@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Date;
 import java.util.function.Function;
 
@@ -35,7 +36,19 @@ public class JwtUtil {
 
     // ── Token Generation ─────────────────────────────────────
 
+    /** Claim names (D25): the account's token version, and when the user signed in (seconds since the epoch). */
+    public static final String TOKEN_VERSION_CLAIM = "tv";
+    public static final String AUTH_TIME_CLAIM = "auth_time";
+
     public String generateToken(String userId, String email, String role) {
+        return generateToken(userId, email, role, 0, Instant.now());
+    }
+
+    /**
+     * A token for a sign-in at {@code authTime}. A refreshed token keeps the original sign-in time, so a session
+     * cannot be renewed past its cap.
+     */
+    public String generateToken(String userId, String email, String role, int tokenVersion, Instant authTime) {
         Date now = new Date();
         return Jwts.builder()
                 .issuer(ISSUER)
@@ -43,10 +56,16 @@ public class JwtUtil {
                 .claim("userId", userId)
                 .claim("email", email)
                 .claim("role", role != null ? role.trim().toLowerCase() : "")
+                .claim(TOKEN_VERSION_CLAIM, tokenVersion)
+                .claim(AUTH_TIME_CLAIM, authTime.getEpochSecond())
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + expirationMs))
                 .signWith(signingKey)
                 .compact();
+    }
+
+    public long getExpirationMs() {
+        return expirationMs;
     }
 
     @Deprecated
@@ -83,6 +102,24 @@ public class JwtUtil {
 
     public String extractRole(String token) {
         return extractClaim(token, claims -> claims.get("role", String.class));
+    }
+
+    /** The token's version; a token issued before D25 has none and counts as version 0. */
+    public int extractTokenVersion(String token) {
+        return extractClaim(token, JwtUtil::tokenVersion);
+    }
+
+    static int tokenVersion(Claims claims) {
+        Object tv = claims.get(TOKEN_VERSION_CLAIM);
+        return tv instanceof Number n ? n.intValue() : 0;
+    }
+
+    /** When the user signed in; for a token without the claim, when the token was issued. */
+    public Instant extractAuthTime(String token) {
+        return extractClaim(token, claims -> {
+            Object at = claims.get(AUTH_TIME_CLAIM);
+            return at instanceof Number n ? Instant.ofEpochSecond(n.longValue()) : claims.getIssuedAt().toInstant();
+        });
     }
 
     private boolean isTokenExpired(String token) {

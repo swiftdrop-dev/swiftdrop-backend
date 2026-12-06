@@ -75,9 +75,23 @@ public class ParcelRestExceptionHandler {
             HttpMessageNotReadableException.class
     })
     public ResponseEntity<RestErrorResponse> handleBadRequest(Exception exception) {
-        String message = exception instanceof InvalidRequestException
-                ? exception.getMessage()
-                : "Request parameters or body are invalid";
+        String message;
+        if (exception instanceof InvalidRequestException) {
+            message = exception.getMessage();
+        } else if (exception instanceof MethodArgumentNotValidException invalid
+                && !invalid.getBindingResult().getFieldErrors().isEmpty()) {
+            // The constraint messages are fixed texts from the request classes; rejected values are never echoed.
+            message = invalid.getBindingResult().getFieldErrors().stream()
+                    .map(org.springframework.validation.FieldError::getDefaultMessage)
+                    .filter(java.util.Objects::nonNull)
+                    .distinct().sorted()
+                    .collect(java.util.stream.Collectors.joining("; "));
+            if (message.isBlank()) {
+                message = "Request parameters or body are invalid";
+            }
+        } else {
+            message = "Request parameters or body are invalid";
+        }
         return error(HttpStatus.BAD_REQUEST, message);
     }
 

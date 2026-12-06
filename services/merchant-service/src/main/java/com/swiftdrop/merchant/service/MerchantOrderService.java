@@ -89,6 +89,39 @@ public class MerchantOrderService {
         throw new UnauthenticatedException("Authentication required: provide an X-API-Key or Bearer token");
     }
 
+    /**
+     * The recipient's email is required on every new order: the delivery code is emailed there, and without it
+     * the courier cannot complete the delivery. Idempotent replays of existing orders are not re-checked.
+     */
+    /**
+     * D36/D20: every detail the parcel needs comes from the merchant. Missing fields are listed in one 400, and an
+     * address's district must be a Sri Lankan district (it decides the price and the dispatch zone).
+     */
+    private static void requireOrderDetails(MerchantOrderCreateRequest request) {
+        java.util.List<String> missing = request.missingRequiredFields();
+        if (!missing.isEmpty()) {
+            throw new IllegalArgumentException("Missing required order details: " + String.join(", ", missing));
+        }
+        ServiceZones.codeFor("pickupAddress", request.getEffectivePickupDistrict());
+        ServiceZones.codeFor("deliveryAddress", request.getEffectiveDeliveryDistrict());
+        requirePinInSriLanka("pickupAddress", request.getPickupAddress().point());
+        requirePinInSriLanka("deliveryAddress", request.getDeliveryAddress().point());
+    }
+
+    private static void requirePinInSriLanka(String field, com.swiftdrop.merchant.client.GeoPoint point) {
+        if (point != null && !point.isInSriLanka()) {
+            throw new IllegalArgumentException(field + ".latitude and " + field + ".longitude must be given together and lie in "
+                    + "Sri Lanka (latitude 5.8 to 10.0, longitude 79.4 to 82.0)");
+        }
+    }
+
+    private static void requireRecipientEmail(MerchantOrderCreateRequest request) {
+        if (request.getEffectiveRecipientEmail() == null) {
+            throw new IllegalArgumentException("recipientEmail (or recipient.email) is required: the delivery code "
+                    + "is emailed to the recipient, and the parcel cannot be delivered without it");
+        }
+    }
+
     private void verifyMerchantApproved(Merchant merchant) {
         if (merchant.getStatus() != MerchantStatus.APPROVED && merchant.getStatus() != MerchantStatus.ACTIVE) {
             throw new UnauthorizedException("Merchant account is not active or approved (current status: "
@@ -117,6 +150,8 @@ public class MerchantOrderService {
             }
         }
 
+        requireRecipientEmail(request);
+        requireOrderDetails(request);
         String senderId = merchant.getUserId() != null ? merchant.getUserId().toString() : merchant.getId().toString();
         ParcelServiceClient.BookParcelResult bookResult = parcelServiceClient.bookParcel(
                 senderId,
@@ -129,8 +164,11 @@ public class MerchantOrderService {
                 request.getEffectiveSize(),
                 request.getEffectiveFragile(),
                 request.getEffectivePaymentMethod(),
-                ServiceZones.codeFor(request.getEffectivePickupDistrict(), request.getEffectivePickupCity()),
-                ServiceZones.codeFor(request.getEffectiveDeliveryDistrict(), request.getEffectiveDeliveryCity())
+                ServiceZones.codeFor("pickupAddress", request.getEffectivePickupDistrict()),
+                ServiceZones.codeFor("deliveryAddress", request.getEffectiveDeliveryDistrict()),
+                request.getEffectiveRecipientEmail(),
+                request.getPickupAddress().point(),
+                request.getDeliveryAddress().point()
         );
         // Parcel-service prices the booking with pricing-service; its fee is the authoritative one.
         BigDecimal calculatedFee = bookResult.totalFee();
@@ -142,7 +180,9 @@ public class MerchantOrderService {
                 : "ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         order.setTrackingNumber(bookResult.trackingNumber());
         order.setParcelId(bookResult.parcelId());
-        order.setStatus(bookResult.status());
+        // Same vocabulary as the status updates that follow (D22); a new booking has not started yet.
+        order.setStatus(MerchantOrderStatusSync.orderStatusFor(bookResult.status(), null).orElse("PENDING"));
+        order.setStatusUpdatedAt(java.time.Instant.now());
         order.setRecipientName(request.getEffectiveRecipientName());
         order.setRecipientPhone(request.getEffectiveRecipientPhone());
         order.setRecipientAddress(request.getEffectiveDeliveryAddress());

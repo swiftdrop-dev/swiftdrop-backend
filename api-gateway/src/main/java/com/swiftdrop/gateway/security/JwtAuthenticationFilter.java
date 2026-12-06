@@ -20,9 +20,11 @@ import java.util.Locale;
 public final class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenValidator tokenValidator;
+    private final TokenRevocationCheck revocationCheck;
 
-    public JwtAuthenticationFilter(JwtTokenValidator tokenValidator) {
+    public JwtAuthenticationFilter(JwtTokenValidator tokenValidator, TokenRevocationCheck revocationCheck) {
         this.tokenValidator = tokenValidator;
+        this.revocationCheck = java.util.Objects.requireNonNull(revocationCheck, "revocationCheck");
     }
 
     @Override
@@ -60,6 +62,25 @@ public final class JwtAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.clearContext();
             reject(response);
             return;
+        }
+
+        // D25: a valid signature is not enough once the account was deactivated or its role changed.
+        switch (revocationCheck.check(principal.subject(), principal.tokenVersion())) {
+            case REVOKED -> {
+                SecurityContextHolder.clearContext();
+                reject(response);
+                return;
+            }
+            case UNAVAILABLE -> {
+                SecurityContextHolder.clearContext();
+                response.setHeader(HttpHeaders.RETRY_AFTER, "5");
+                response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                response.setContentType("application/json");
+                response.getWriter().write(
+                        "{\"success\":false,\"error\":{\"code\":\"AUTH_CHECK_UNAVAILABLE\",\"message\":\"Sign-in check unavailable; try again shortly\"}}");
+                return;
+            }
+            case ALLOW -> { }
         }
 
         var authentication = new UsernamePasswordAuthenticationToken(

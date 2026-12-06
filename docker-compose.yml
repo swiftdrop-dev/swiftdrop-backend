@@ -1,9 +1,42 @@
+# Local by default: every database URL resolves to the postgres container below.
+# Neon is opt-in only: SWIFTDROP_ALLOW_NEON=true docker compose --env-file "$NEON_ENV_FILE" up
+# The db-target-guard service refuses to let the stack boot if any database
+# setting points at neon.tech without that opt-in (a .env file next to this
+# compose file is loaded automatically, so check it).
+x-java-runtime: &java-runtime
+  mem_limit: ${SWIFTDROP_JAVA_MEM_LIMIT:-640m}
+x-java-tool-options: &java-tool-options "-XX:MaxRAMPercentage=65 -XX:+UseSerialGC -XX:ReservedCodeCacheSize=64m -Xss512k -XX:+ExitOnOutOfMemoryError"
+x-needs-guard: &needs-guard
+  condition: service_completed_successfully
+x-needs-postgres: &needs-postgres
+  condition: service_healthy
+
 services:
-  postgres:
-    profiles:
-      - local-db
+  db-target-guard:
     image: postgres:16-alpine
-    container_name: swiftdrop-postgres
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-db-target-guard
+    entrypoint: ["/bin/sh", "/guard/check-db-target.sh"]
+    environment:
+      SWIFTDROP_ALLOW_NEON: ${SWIFTDROP_ALLOW_NEON:-false}
+      PGHOST: ${PGHOST:-postgres}
+      AUTH_DB_URL: ${AUTH_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/auth_db?sslmode=${PGSSLMODE:-disable}}
+      PARCEL_DB_URL: ${PARCEL_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/parcel_db?sslmode=${PGSSLMODE:-disable}}
+      PRICING_DB_URL: ${PRICING_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/pricing_db?sslmode=${PGSSLMODE:-disable}}
+      MERCHANT_DB_URL: ${MERCHANT_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/merchantdb?sslmode=${PGSSLMODE:-disable}}
+      DISPATCH_DB_URL: ${DISPATCH_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/dispatcherdb?sslmode=${PGSSLMODE:-disable}}
+      COURIER_DB_URL: ${COURIER_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/courier_db?sslmode=${PGSSLMODE:-disable}}
+      TRACKING_DB_URL: ${TRACKING_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/tracking_db?sslmode=${PGSSLMODE:-disable}}
+      NOTIFICATION_DB_URL: ${NOTIFICATION_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/notification_db?sslmode=${PGSSLMODE:-disable}}
+    volumes:
+      - ./docker/guard/check-db-target.sh:/guard/check-db-target.sh:ro
+    restart: "no"
+    networks:
+      - swiftdrop-network
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-postgres
+    mem_limit: 384m
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     environment:
@@ -11,7 +44,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - ${SWIFTDROP_POSTGRES_VOLUME:-postgres_data}:/var/lib/postgresql/data
       - ./docker/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-postgres}"]
@@ -23,10 +56,11 @@ services:
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
-    container_name: swiftdrop-rabbitmq
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-rabbitmq
+    mem_limit: 512m
     ports:
       - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
-      - "127.0.0.1:15672:15672"
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
@@ -38,32 +72,58 @@ services:
     networks:
       - swiftdrop-network
 
+  # Local inbox for delivery-OTP emails (D11). SMTP stays on the compose network; only the web UI/API is
+  # published, on localhost. The E2E suite reads codes from its API the way a recipient reads their inbox.
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-mailpit
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    environment:
+      MP_MAX_MESSAGES: "2000"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - swiftdrop-network
+
   auth-service:
-    image: swiftdrop/auth-service:1.0.0
+    <<: *java-runtime
+    image: swiftdrop/auth-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/auth-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-auth-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-auth-service
     ports:
       - "127.0.0.1:${AUTH_SERVICE_PORT:-8081}:8081"
     environment:
+      JAVA_TOOL_OPTIONS: *java-tool-options
       SERVER_PORT: 8081
-      PGHOST: ${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}
+      SPRING_PROFILES_ACTIVE: ${AUTH_SPRING_PROFILES:-dev}
+      PGHOST: ${PGHOST:-postgres}
       PGPORT: ${PGPORT:-5432}
       PGDATABASE: auth_db
-      PGUSER: ${AUTH_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      PGPASSWORD: ${AUTH_DB_PASSWORD:-${PGPASSWORD:-}}
-      PGSSLMODE: ${PGSSLMODE:-require}
-      DB_URL: ${AUTH_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/auth_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      DB_USERNAME: ${AUTH_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      DB_PASSWORD: ${AUTH_DB_PASSWORD:-${PGPASSWORD:-}}
-      AUTH_DB_URL: ${AUTH_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/auth_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      AUTH_DB_USERNAME: ${AUTH_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-${PGPASSWORD:-}}
+      PGUSER: ${AUTH_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      PGPASSWORD: ${AUTH_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      PGSSLMODE: ${PGSSLMODE:-disable}
+      DB_URL: ${AUTH_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/auth_db?sslmode=${PGSSLMODE:-disable}}
+      DB_USERNAME: ${AUTH_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      DB_PASSWORD: ${AUTH_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      AUTH_DB_URL: ${AUTH_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/auth_db?sslmode=${PGSSLMODE:-disable}}
+      AUTH_DB_USERNAME: ${AUTH_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      # D25: credential the gateway presents to auth-service's token-state endpoint.
+      GATEWAY_SERVICE_TOKEN: ${GATEWAY_SERVICE_TOKEN:?GATEWAY_SERVICE_TOKEN must be set}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_VERIFY_ONLINE: ${GOOGLE_VERIFY_ONLINE:-true}
+    depends_on:
+      db-target-guard: *needs-guard
+      postgres: *needs-postgres
     healthcheck:
       test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8081/actuator/health/readiness"]
       interval: 10s
@@ -74,39 +134,49 @@ services:
       - swiftdrop-network
 
   parcel-service:
-    image: swiftdrop/parcel-service:1.0.0
+    <<: *java-runtime
+    image: swiftdrop/parcel-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/parcel-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-parcel-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-parcel-service
     ports:
       - "127.0.0.1:${PARCEL_SERVICE_PORT:-8082}:8082"
     environment:
+      JAVA_TOOL_OPTIONS: *java-tool-options
       SERVER_PORT: 8082
-      PGHOST: ${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}
+      PGHOST: ${PGHOST:-postgres}
       PGPORT: ${PGPORT:-5432}
       PGDATABASE: ${PARCEL_DB_NAME:-parcel_db}
-      PGUSER: ${PARCEL_DB_USER:-${PGUSER:-neondb_owner}}
-      PGPASSWORD: ${PARCEL_DB_PASSWORD:-${PGPASSWORD:-}}
-      PGSSLMODE: ${PGSSLMODE:-require}
-      PARCEL_DB_URL: ${PARCEL_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/parcel_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      PARCEL_DB_USERNAME: ${PARCEL_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      PARCEL_DB_PASSWORD: ${PARCEL_DB_PASSWORD:-${PGPASSWORD:-}}
-      SPRING_DATASOURCE_URL: ${PARCEL_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/parcel_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      SPRING_DATASOURCE_USERNAME: ${PARCEL_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      SPRING_DATASOURCE_PASSWORD: ${PARCEL_DB_PASSWORD:-${PGPASSWORD:-}}
+      PGUSER: ${PARCEL_DB_USER:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      PGPASSWORD: ${PARCEL_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      PGSSLMODE: ${PGSSLMODE:-disable}
+      PARCEL_DB_URL: ${PARCEL_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/parcel_db?sslmode=${PGSSLMODE:-disable}}
+      PARCEL_DB_USERNAME: ${PARCEL_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      PARCEL_DB_PASSWORD: ${PARCEL_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      SPRING_DATASOURCE_URL: ${PARCEL_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/parcel_db?sslmode=${PGSSLMODE:-disable}}
+      SPRING_DATASOURCE_USERNAME: ${PARCEL_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      SPRING_DATASOURCE_PASSWORD: ${PARCEL_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       PARCEL_OTP_HMAC_SECRET: ${PARCEL_OTP_HMAC_SECRET:?PARCEL_OTP_HMAC_SECRET must be set}
+      # Delivery OTP email (D11): Mailpit locally; AWS sets PARCEL_OTP_SENDER=ses.
+      PARCEL_OTP_SENDER: ${PARCEL_OTP_SENDER:-smtp}
+      PARCEL_SMTP_HOST: ${PARCEL_SMTP_HOST:-mailpit}
+      PARCEL_SMTP_PORT: ${PARCEL_SMTP_PORT:-1025}
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
       PRICING_SERVICE_URL: http://pricing-service:8083
     depends_on:
+      db-target-guard: *needs-guard
+      postgres: *needs-postgres
       rabbitmq:
+        condition: service_healthy
+      mailpit:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8082/actuator/health/readiness"]
@@ -118,30 +188,35 @@ services:
       - swiftdrop-network
 
   pricing-service:
-    image: swiftdrop/pricing-service:1.0.0
+    <<: *java-runtime
+    image: swiftdrop/pricing-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/pricing-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-pricing-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-pricing-service
     ports:
       - "127.0.0.1:${PRICING_SERVICE_PORT:-8083}:8083"
     environment:
+      JAVA_TOOL_OPTIONS: *java-tool-options
       SERVER_PORT: 8083
-      PGHOST: ${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}
+      PGHOST: ${PGHOST:-postgres}
       PGPORT: ${PGPORT:-5432}
       PGDATABASE: ${PRICING_DB_NAME:-pricing_db}
-      PGUSER: ${PRICING_DB_USER:-${PGUSER:-neondb_owner}}
-      PGPASSWORD: ${PRICING_DB_PASSWORD:-${PGPASSWORD:-}}
-      PGSSLMODE: ${PGSSLMODE:-require}
-      PRICING_DB_URL: ${PRICING_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/pricing_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      PRICING_DB_USERNAME: ${PRICING_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      PRICING_DB_PASSWORD: ${PRICING_DB_PASSWORD:-${PGPASSWORD:-}}
-      SPRING_DATASOURCE_URL: ${PRICING_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/pricing_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      SPRING_DATASOURCE_USERNAME: ${PRICING_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      SPRING_DATASOURCE_PASSWORD: ${PRICING_DB_PASSWORD:-${PGPASSWORD:-}}
+      PGUSER: ${PRICING_DB_USER:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      PGPASSWORD: ${PRICING_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      PGSSLMODE: ${PGSSLMODE:-disable}
+      PRICING_DB_URL: ${PRICING_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/pricing_db?sslmode=${PGSSLMODE:-disable}}
+      PRICING_DB_USERNAME: ${PRICING_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      PRICING_DB_PASSWORD: ${PRICING_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      SPRING_DATASOURCE_URL: ${PRICING_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/pricing_db?sslmode=${PGSSLMODE:-disable}}
+      SPRING_DATASOURCE_USERNAME: ${PRICING_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      SPRING_DATASOURCE_PASSWORD: ${PRICING_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
       PARCEL_SERVICE_URL: http://parcel-service:8082
       SERVICES_PARCEL_URL: http://parcel-service:8082
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+    depends_on:
+      db-target-guard: *needs-guard
+      postgres: *needs-postgres
     healthcheck:
       test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8083/actuator/health/readiness"]
       interval: 10s
@@ -152,23 +227,25 @@ services:
       - swiftdrop-network
 
   merchant-service:
-    image: swiftdrop/merchant-service:1.0.0
+    <<: *java-runtime
+    image: swiftdrop/merchant-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/merchant-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-merchant-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-merchant-service
     ports:
       - "127.0.0.1:${MERCHANT_SERVICE_PORT:-8084}:8084"
     environment:
+      JAVA_TOOL_OPTIONS: *java-tool-options
       SERVER_PORT: 8084
-      MERCHANT_DB_URL: ${MERCHANT_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/merchantdb?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      MERCHANT_DB_USERNAME: ${MERCHANT_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      MERCHANT_DB_PASSWORD: ${MERCHANT_DB_PASSWORD:-${PGPASSWORD:-}}
-      MERCHANT_FLYWAY_USER: ${MERCHANT_FLYWAY_USER:-${MERCHANT_DB_USERNAME:-${PGUSER:-neondb_owner}}}
-      MERCHANT_FLYWAY_PASSWORD: ${MERCHANT_FLYWAY_PASSWORD:-${MERCHANT_DB_PASSWORD:-${PGPASSWORD:-}}}
-      SPRING_DATASOURCE_URL: ${MERCHANT_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/merchantdb?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      SPRING_DATASOURCE_USERNAME: ${MERCHANT_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      SPRING_DATASOURCE_PASSWORD: ${MERCHANT_DB_PASSWORD:-${PGPASSWORD:-}}
+      MERCHANT_DB_URL: ${MERCHANT_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/merchantdb?sslmode=${PGSSLMODE:-disable}}
+      MERCHANT_DB_USERNAME: ${MERCHANT_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      MERCHANT_DB_PASSWORD: ${MERCHANT_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      MERCHANT_FLYWAY_USER: ${MERCHANT_FLYWAY_USER:-${MERCHANT_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}}
+      MERCHANT_FLYWAY_PASSWORD: ${MERCHANT_FLYWAY_PASSWORD:-${MERCHANT_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}}
+      SPRING_DATASOURCE_URL: ${MERCHANT_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/merchantdb?sslmode=${PGSSLMODE:-disable}}
+      SPRING_DATASOURCE_USERNAME: ${MERCHANT_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      SPRING_DATASOURCE_PASSWORD: ${MERCHANT_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
@@ -182,6 +259,8 @@ services:
       MERCHANT_WEBHOOK_ALLOW_LOCALHOST: "false"
       MERCHANT_WEBHOOK_ALLOW_INSECURE_HTTP: "false"
     depends_on:
+      db-target-guard: *needs-guard
+      postgres: *needs-postgres
       rabbitmq:
         condition: service_healthy
     healthcheck:
@@ -194,23 +273,25 @@ services:
       - swiftdrop-network
 
   dispatch-service:
-    image: swiftdrop/dispatch-service:1.0.0
+    <<: *java-runtime
+    image: swiftdrop/dispatch-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/dispatch-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-dispatch-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-dispatch-service
     ports:
       - "127.0.0.1:${DISPATCH_SERVICE_PORT:-8085}:8085"
     environment:
+      JAVA_TOOL_OPTIONS: *java-tool-options
       SERVER_PORT: 8085
-      DISPATCH_DB_URL: ${DISPATCH_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/dispatcherdb?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      DISPATCH_DB_USERNAME: ${DISPATCH_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      DISPATCH_DB_PASSWORD: ${DISPATCH_DB_PASSWORD:-${PGPASSWORD:-}}
-      DISPATCH_FLYWAY_USER: ${DISPATCH_FLYWAY_USER:-${DISPATCH_DB_USERNAME:-${PGUSER:-neondb_owner}}}
-      DISPATCH_FLYWAY_PASSWORD: ${DISPATCH_FLYWAY_PASSWORD:-${DISPATCH_DB_PASSWORD:-${PGPASSWORD:-}}}
-      SPRING_DATASOURCE_URL: ${DISPATCH_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/dispatcherdb?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      SPRING_DATASOURCE_USERNAME: ${DISPATCH_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      SPRING_DATASOURCE_PASSWORD: ${DISPATCH_DB_PASSWORD:-${PGPASSWORD:-}}
+      DISPATCH_DB_URL: ${DISPATCH_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/dispatcherdb?sslmode=${PGSSLMODE:-disable}}
+      DISPATCH_DB_USERNAME: ${DISPATCH_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      DISPATCH_DB_PASSWORD: ${DISPATCH_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      DISPATCH_FLYWAY_USER: ${DISPATCH_FLYWAY_USER:-${DISPATCH_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}}
+      DISPATCH_FLYWAY_PASSWORD: ${DISPATCH_FLYWAY_PASSWORD:-${DISPATCH_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}}
+      SPRING_DATASOURCE_URL: ${DISPATCH_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/dispatcherdb?sslmode=${PGSSLMODE:-disable}}
+      SPRING_DATASOURCE_USERNAME: ${DISPATCH_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      SPRING_DATASOURCE_PASSWORD: ${DISPATCH_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
@@ -219,6 +300,8 @@ services:
       DISPATCH_SERVICE_TOKEN: ${DISPATCH_SERVICE_TOKEN:?DISPATCH_SERVICE_TOKEN must be set}
       COURIER_SERVICE_URL: http://courier-service:8086
     depends_on:
+      db-target-guard: *needs-guard
+      postgres: *needs-postgres
       rabbitmq:
         condition: service_healthy
     healthcheck:
@@ -231,29 +314,34 @@ services:
       - swiftdrop-network
 
   courier-service:
-    image: swiftdrop/courier-service:1.0.0
+    <<: *java-runtime
+    image: swiftdrop/courier-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/courier-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-courier-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-courier-service
     ports:
       - "127.0.0.1:${COURIER_SERVICE_PORT:-8086}:8086"
     environment:
+      JAVA_TOOL_OPTIONS: *java-tool-options
       SERVER_PORT: 8086
-      PGHOST: ${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}
+      PGHOST: ${PGHOST:-postgres}
       PGPORT: ${PGPORT:-5432}
       PGDATABASE: ${COURIER_DB_NAME:-courier_db}
-      PGUSER: ${COURIER_DB_USER:-${PGUSER:-neondb_owner}}
-      PGPASSWORD: ${COURIER_DB_PASSWORD:-${PGPASSWORD:-}}
-      PGSSLMODE: ${PGSSLMODE:-require}
-      COURIER_DB_URL: ${COURIER_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/courier_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      COURIER_DB_USERNAME: ${COURIER_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      COURIER_DB_PASSWORD: ${COURIER_DB_PASSWORD:-${PGPASSWORD:-}}
-      SPRING_DATASOURCE_URL: ${COURIER_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/courier_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      SPRING_DATASOURCE_USERNAME: ${COURIER_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      SPRING_DATASOURCE_PASSWORD: ${COURIER_DB_PASSWORD:-${PGPASSWORD:-}}
+      PGUSER: ${COURIER_DB_USER:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      PGPASSWORD: ${COURIER_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      PGSSLMODE: ${PGSSLMODE:-disable}
+      COURIER_DB_URL: ${COURIER_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/courier_db?sslmode=${PGSSLMODE:-disable}}
+      COURIER_DB_USERNAME: ${COURIER_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      COURIER_DB_PASSWORD: ${COURIER_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      SPRING_DATASOURCE_URL: ${COURIER_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/courier_db?sslmode=${PGSSLMODE:-disable}}
+      SPRING_DATASOURCE_USERNAME: ${COURIER_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      SPRING_DATASOURCE_PASSWORD: ${COURIER_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       DISPATCH_SERVICE_TOKEN: ${DISPATCH_SERVICE_TOKEN:?DISPATCH_SERVICE_TOKEN must be set}
+    depends_on:
+      db-target-guard: *needs-guard
+      postgres: *needs-postgres
     healthcheck:
       test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8086/actuator/health/readiness"]
       interval: 10s
@@ -264,30 +352,34 @@ services:
       - swiftdrop-network
 
   tracking-service:
-    image: swiftdrop/tracking-service:1.0.0
+    <<: *java-runtime
+    image: swiftdrop/tracking-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/tracking-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-tracking-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-tracking-service
     ports:
       - "127.0.0.1:${TRACKING_SERVICE_PORT:-8087}:8087"
     environment:
+      JAVA_TOOL_OPTIONS: *java-tool-options
       SERVER_PORT: 8087
-      PGHOST: ${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}
+      PGHOST: ${PGHOST:-postgres}
       PGPORT: ${PGPORT:-5432}
       TRACKING_DB_NAME: ${TRACKING_DB_NAME:-tracking_db}
-      TRACKING_DB_URL: ${TRACKING_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/tracking_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      TRACKING_DB_USERNAME: ${TRACKING_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      TRACKING_DB_PASSWORD: ${TRACKING_DB_PASSWORD:-${PGPASSWORD:-}}
-      SPRING_DATASOURCE_URL: ${TRACKING_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/tracking_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      SPRING_DATASOURCE_USERNAME: ${TRACKING_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      SPRING_DATASOURCE_PASSWORD: ${TRACKING_DB_PASSWORD:-${PGPASSWORD:-}}
+      TRACKING_DB_URL: ${TRACKING_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/tracking_db?sslmode=${PGSSLMODE:-disable}}
+      TRACKING_DB_USERNAME: ${TRACKING_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      TRACKING_DB_PASSWORD: ${TRACKING_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      SPRING_DATASOURCE_URL: ${TRACKING_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/tracking_db?sslmode=${PGSSLMODE:-disable}}
+      SPRING_DATASOURCE_USERNAME: ${TRACKING_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      SPRING_DATASOURCE_PASSWORD: ${TRACKING_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
     depends_on:
+      db-target-guard: *needs-guard
+      postgres: *needs-postgres
       rabbitmq:
         condition: service_healthy
     healthcheck:
@@ -300,24 +392,26 @@ services:
       - swiftdrop-network
 
   notification-service:
-    image: swiftdrop/notification-service:1.0.0
+    <<: *java-runtime
+    image: swiftdrop/notification-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/notification-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-notification-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-notification-service
     ports:
       - "127.0.0.1:${NOTIFICATION_SERVICE_PORT:-8088}:8088"
     environment:
+      JAVA_TOOL_OPTIONS: *java-tool-options
       SERVER_PORT: 8088
-      PGHOST: ${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}
+      PGHOST: ${PGHOST:-postgres}
       PGPORT: ${PGPORT:-5432}
       NOTIFICATION_DB_NAME: ${NOTIFICATION_DB_NAME:-notification_db}
-      NOTIFICATION_DB_URL: ${NOTIFICATION_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/notification_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      NOTIFICATION_DB_USERNAME: ${NOTIFICATION_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-${PGPASSWORD:-}}
-      SPRING_DATASOURCE_URL: ${NOTIFICATION_DB_URL:-jdbc:postgresql://${PGHOST:-ep-sparkling-smoke-bdghtf2s-pooler.c-8.us-east-2.aws.neon.tech}:${PGPORT:-5432}/notification_db?sslmode=${PGSSLMODE:-require}&channel_binding=require}
-      SPRING_DATASOURCE_USERNAME: ${NOTIFICATION_DB_USERNAME:-${PGUSER:-neondb_owner}}
-      SPRING_DATASOURCE_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-${PGPASSWORD:-}}
+      NOTIFICATION_DB_URL: ${NOTIFICATION_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/notification_db?sslmode=${PGSSLMODE:-disable}}
+      NOTIFICATION_DB_USERNAME: ${NOTIFICATION_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
+      SPRING_DATASOURCE_URL: ${NOTIFICATION_DB_URL:-jdbc:postgresql://${PGHOST:-postgres}:${PGPORT:-5432}/notification_db?sslmode=${PGSSLMODE:-disable}}
+      SPRING_DATASOURCE_USERNAME: ${NOTIFICATION_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
+      SPRING_DATASOURCE_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RABBITMQ_USERNAME must be set}
@@ -325,6 +419,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       NOTIFICATION_SIMULATION_MODE: "true"
     depends_on:
+      db-target-guard: *needs-guard
+      postgres: *needs-postgres
       rabbitmq:
         condition: service_healthy
     healthcheck:
@@ -337,14 +433,16 @@ services:
       - swiftdrop-network
 
   reporting-service:
-    image: swiftdrop/reporting-service:1.0.0
+    <<: *java-runtime
+    image: swiftdrop/reporting-service:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./services/reporting-service
       dockerfile: Dockerfile
-    container_name: swiftdrop-reporting-service
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-reporting-service
     ports:
       - "127.0.0.1:${REPORTING_SERVICE_PORT:-8090}:8090"
     environment:
+      JAVA_TOOL_OPTIONS: *java-tool-options
       SERVER_PORT: 8090
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       SERVICES_AUTH_URL: http://auth-service:8081
@@ -354,11 +452,17 @@ services:
       SERVICES_DISPATCH_URL: http://dispatch-service:8085
       SERVICES_COURIER_URL: http://courier-service:8086
     depends_on:
-      - auth-service
-      - parcel-service
-      - dispatch-service
-      - courier-service
-      - merchant-service
+      db-target-guard: *needs-guard
+      auth-service:
+        condition: service_started
+      parcel-service:
+        condition: service_started
+      dispatch-service:
+        condition: service_started
+      courier-service:
+        condition: service_started
+      merchant-service:
+        condition: service_started
     healthcheck:
       test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8090/actuator/health/readiness"]
       interval: 10s
@@ -369,16 +473,20 @@ services:
       - swiftdrop-network
 
   api-gateway:
-    image: swiftdrop/api-gateway:1.0.0
+    <<: *java-runtime
+    image: swiftdrop/api-gateway:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ./api-gateway
       dockerfile: Dockerfile
-    container_name: swiftdrop-api-gateway
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-api-gateway
     ports:
       - "${GATEWAY_PORT:-8080}:8080"
     environment:
+      JAVA_TOOL_OPTIONS: *java-tool-options
       SERVER_PORT: 8080
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      # D25: credential the gateway presents to auth-service's token-state endpoint.
+      GATEWAY_SERVICE_TOKEN: ${GATEWAY_SERVICE_TOKEN:?GATEWAY_SERVICE_TOKEN must be set}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       MERCHANT_SERVICE_URL: http://merchant-service:8084
       DISPATCH_SERVICE_URL: http://dispatch-service:8085
@@ -399,15 +507,25 @@ services:
       SERVICES_NOTIFICATION_URL: http://notification-service:8088
       SERVICES_REPORTING_URL: http://reporting-service:8090
     depends_on:
-      - auth-service
-      - merchant-service
-      - dispatch-service
-      - parcel-service
-      - courier-service
-      - pricing-service
-      - tracking-service
-      - notification-service
-      - reporting-service
+      db-target-guard: *needs-guard
+      auth-service:
+        condition: service_started
+      merchant-service:
+        condition: service_started
+      dispatch-service:
+        condition: service_started
+      parcel-service:
+        condition: service_started
+      courier-service:
+        condition: service_started
+      pricing-service:
+        condition: service_started
+      tracking-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+      reporting-service:
+        condition: service_started
     healthcheck:
       test: ["CMD", "java", "-cp", "/opt/http-probe", "HttpProbe", "http://127.0.0.1:8080/actuator/health/readiness"]
       interval: 10s
@@ -418,14 +536,15 @@ services:
       - swiftdrop-network
 
   frontend:
-    image: swiftdrop/frontend:1.0.0
+    image: swiftdrop/frontend:${SWIFTDROP_IMAGE_TAG:-1.0.0}
     build:
       context: ../swiftdrop-frontend
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: /api/v1
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
-    container_name: swiftdrop-frontend
+    container_name: ${SWIFTDROP_CONTAINER_PREFIX:-swiftdrop}-frontend
+    mem_limit: 128m
     ports:
       - "${FRONTEND_PORT:-5173}:8080"
     depends_on:
@@ -440,6 +559,9 @@ services:
 
 volumes:
   postgres_data:
+    driver: local
+  # Separate database for the E2E suite (swiftdrop-e2e/scripts/stack-local.sh).
+  postgres_e2e_data:
     driver: local
 
 networks:
