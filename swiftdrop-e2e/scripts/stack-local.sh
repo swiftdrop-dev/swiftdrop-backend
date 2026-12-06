@@ -16,7 +16,11 @@ DB_SERVICES=(auth-service parcel-service pricing-service merchant-service dispat
 compose() { docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" -f "$E2E_DIR/compose.e2e.yml" --env-file "$ENV_FILE" "$@"; }
 
 make_env() {
-  [[ -f "$ENV_FILE" ]] && return 0
+  if [[ -f "$ENV_FILE" ]]; then
+    # Values added since the file was generated.
+    grep -q '^GATEWAY_SERVICE_TOKEN=' "$ENV_FILE" || echo "GATEWAY_SERVICE_TOKEN=$(openssl rand -hex 32)" >> "$ENV_FILE"
+    return 0
+  fi
   umask 077
   local rnd; rnd() { openssl rand -base64 "$1" | tr -d '\n'; }
   {
@@ -32,6 +36,7 @@ make_env() {
     echo "PARCEL_OTP_HMAC_SECRET=$(rnd 32)"
     echo "MERCHANT_WEBHOOK_ENCRYPTION_KEY=$(rnd 32)"
     echo "DISPATCH_SERVICE_TOKEN=$(openssl rand -hex 32)"
+    echo "GATEWAY_SERVICE_TOKEN=$(openssl rand -hex 32)"
     echo "SWIFTDROP_ALLOW_NEON=false"
     echo "AUTH_SPRING_PROFILES=dev"
     # Own database volume and host ports, so the suite never touches another

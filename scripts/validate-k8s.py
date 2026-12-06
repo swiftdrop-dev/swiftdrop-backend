@@ -91,6 +91,7 @@ def check_rendered(docs: list[dict], cloud: bool) -> None:
         fail(f"deployment set mismatch: extra={names - expected} missing={expected - names}")
 
     token_workloads = set()
+    gateway_token_workloads = set()
     cloudinary_workloads = set()
     referenced_secret_keys: set[str] = set()
 
@@ -203,6 +204,8 @@ def check_rendered(docs: list[dict], cloud: bool) -> None:
         env_names = [item.get("name") for item in container.get("env") or []]
         if "DISPATCH_SERVICE_TOKEN" in env_names:
             token_workloads.add(name)
+        if "GATEWAY_SERVICE_TOKEN" in env_names:
+            gateway_token_workloads.add(name)
         if any(item and item.startswith("CLOUDINARY_") for item in env_names):
             cloudinary_workloads.add(name)
         for item in container.get("env") or []:
@@ -215,6 +218,8 @@ def check_rendered(docs: list[dict], cloud: bool) -> None:
 
     if token_workloads != {"dispatch-service", "courier-service"}:
         fail(f"DISPATCH_SERVICE_TOKEN workloads are {sorted(token_workloads)}")
+    if gateway_token_workloads != {"api-gateway", "auth-service"}:
+        fail(f"GATEWAY_SERVICE_TOKEN workloads are {sorted(gateway_token_workloads)}")
     if cloudinary_workloads != {"parcel-service"}:
         fail(f"Cloudinary workloads are {sorted(cloudinary_workloads)}")
 

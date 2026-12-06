@@ -116,6 +116,8 @@ services:
       AUTH_DB_USERNAME: ${AUTH_DB_USERNAME:-${PGUSER:-${POSTGRES_USER:-postgres}}}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      # D25: credential the gateway presents to auth-service's token-state endpoint.
+      GATEWAY_SERVICE_TOKEN: ${GATEWAY_SERVICE_TOKEN:?GATEWAY_SERVICE_TOKEN must be set}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_VERIFY_ONLINE: ${GOOGLE_VERIFY_ONLINE:-true}
@@ -483,6 +485,8 @@ services:
       JAVA_TOOL_OPTIONS: *java-tool-options
       SERVER_PORT: 8080
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      # D25: credential the gateway presents to auth-service's token-state endpoint.
+      GATEWAY_SERVICE_TOKEN: ${GATEWAY_SERVICE_TOKEN:?GATEWAY_SERVICE_TOKEN must be set}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       MERCHANT_SERVICE_URL: http://merchant-service:8084
       DISPATCH_SERVICE_URL: http://dispatch-service:8085
