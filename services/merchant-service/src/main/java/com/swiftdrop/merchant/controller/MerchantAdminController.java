@@ -44,8 +44,9 @@ public class MerchantAdminController {
     @GetMapping
     public ResponseEntity<ApiResponse<Page<MerchantSummaryResponse>>> getAll(
             @RequestParam(value = "status", required = false) MerchantStatus status,
+            @RequestParam(value = "q", required = false) String q,
             @PageableDefault(size = 20) Pageable pageable) {
-        Page<MerchantSummaryResponse> page = adminService.getAllMerchants(status, pageable);
+        Page<MerchantSummaryResponse> page = adminService.searchMerchants(status, q, pageable);
         return ResponseEntity.ok(ApiResponse.success(page));
     }
 

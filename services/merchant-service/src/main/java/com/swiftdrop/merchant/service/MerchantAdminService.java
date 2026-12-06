@@ -22,6 +22,9 @@ import com.swiftdrop.merchant.repository.MerchantRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
+import com.swiftdrop.merchant.repository.MerchantSearch;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -68,12 +71,16 @@ public class MerchantAdminService {
                 .map(merchantMapper::toSummaryResponse);
     }
 
+    /**
+     * Admin list: filtered by status and by text in the business name, registration number or a contact email,
+     * across every merchant. Newest first unless the caller asks for another order.
+     */
     @Transactional(readOnly = true)
-    public Page<MerchantSummaryResponse> getAllMerchants(MerchantStatus status, Pageable pageable) {
-        if (status != null) {
-            return merchantRepository.findByStatus(status, pageable).map(merchantMapper::toSummaryResponse);
-        }
-        return merchantRepository.findAll(pageable).map(merchantMapper::toSummaryResponse);
+    public Page<MerchantSummaryResponse> searchMerchants(MerchantStatus status, String text, Pageable pageable) {
+        Pageable ordered = pageable.getSort().isSorted() ? pageable
+                : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                        Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id")));
+        return merchantRepository.findAll(MerchantSearch.of(status, text), ordered).map(merchantMapper::toSummaryResponse);
     }
 
     @Transactional
