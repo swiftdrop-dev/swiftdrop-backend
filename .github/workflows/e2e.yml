@@ -22,6 +22,15 @@ jobs:
         working-directory: swiftdrop-e2e
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the frontend next to the backend (compose builds it from ../swiftdrop-frontend)
+        working-directory: .
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          repo=https://github.com/swiftdrop-dev/swiftdrop-frontend.git
+          if git ls-remote --exit-code --heads "$repo" "$BRANCH" >/dev/null; then ref="$BRANCH"; else ref=main; fi
+          echo "frontend: $ref"
+          git clone --depth 1 --branch "$ref" "$repo" ../swiftdrop-frontend
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
