@@ -78,6 +78,19 @@ test('queue: pagination totals match the listed set', async () => {
   expect(none.totalElements).toBe(0);
 });
 
+test('D27: the unassigned queue is searched on the server across every waiting job, newest first', async () => {
+  const p = queueBooked[0] ?? await book(customer, 'queue-search');
+  await jobFor(dispatcher, p.trackingNumber);
+  const get = (q: string) => call('GET', `/api/v1/dispatch/jobs/unassigned?${q}`, { token: dispatcher.token, actor: dispatcher.name });
+  const r = await get(`q=${encodeURIComponent(` ${p.trackingNumber.toLowerCase()} `)}&size=5`);
+  expect(r.status, show(r)).toBe(200);
+  expect(data(r).content.map((j: any) => j.trackingNumber), 'found by tracking number, case ignored').toEqual([p.trackingNumber]);
+  expect(data(await get(`zoneCode=ZONE_NOWHERE&q=${p.trackingNumber}`)).totalElements, 'zone filter still applies').toBe(0);
+  expect(data(await get('q=%25')).totalElements, 'a % is matched literally').toBe(0);
+  const page = data(await get('size=20')).content.map((j: any) => Date.parse(j.createdAt));
+  expect(page, 'newest first').toEqual([...page].sort((a, b) => b - a));
+});
+
 test('D35: zone filter returns the jobs booked in that zone', async () => {
   expect(queueBooked.length, 'previous test booked 3 parcels').toBe(3);
   const inZone = await queuePages('ZONE_WP_COLOMBO', 25);

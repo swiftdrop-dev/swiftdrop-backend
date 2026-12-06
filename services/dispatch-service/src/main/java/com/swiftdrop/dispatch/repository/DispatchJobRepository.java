@@ -50,15 +50,22 @@ public interface DispatchJobRepository extends JpaRepository<DispatchJob, UUID> 
                     select j from DispatchJob j
                     where j.status in :statuses
                       and (:zoneCode is null or j.zoneCode = :zoneCode)
+                      and (lower(j.trackingNumber) like :pattern escape '\\'
+                           or lower(j.pickupCity) like :pattern escape '\\'
+                           or lower(j.deliveryCity) like :pattern escape '\\')
                     """,
             countQuery = """
                     select count(j) from DispatchJob j
                     where j.status in :statuses
                       and (:zoneCode is null or j.zoneCode = :zoneCode)
+                      and (lower(j.trackingNumber) like :pattern escape '\\'
+                           or lower(j.pickupCity) like :pattern escape '\\'
+                           or lower(j.deliveryCity) like :pattern escape '\\')
                     """
     )
     Page<DispatchJob> findUnassignedByZone(@Param("statuses") Collection<DispatchStatus> statuses,
                                            @Param("zoneCode") String zoneCode,
+                                           @Param("pattern") String pattern,
                                            Pageable pageable);
 
     long countByStatus(DispatchStatus status);

@@ -103,18 +103,12 @@ export async function dispatcherOpenMatch(page: Page, trackingNumber: string) {
   await page.goto('/dispatcher/assign');
   await page.getByLabel('Search unassigned jobs').fill(trackingNumber);
   const row = page.locator('tr', { hasText: trackingNumber });
-  // The search only filters the 20 jobs on the current page (D27), so page through like a dispatcher would.
-  // The job is created from an event just after booking, so refresh the queue if it is not there yet.
+  // The search runs on the server over the whole queue (D27). The job is created from an event just after booking,
+  // so refresh the queue if it is not there yet.
   for (let round = 0; round < 4 && !(await row.isVisible()); round++) {
     if (round > 0) { await page.waitForTimeout(2000); await page.getByRole('button', { name: /Refresh Queue/ }).click(); }
     await page.locator('table, .empty-state, h3').first().waitFor({ timeout: 20_000 });
-    await page.waitForTimeout(500);
-    for (let i = 0; i < 60 && !(await row.isVisible()); i++) {
-      const next = page.getByRole('button', { name: /^Next/ });
-      if (!(await next.isEnabled())) break;
-      await next.click();
-      await page.waitForTimeout(400);
-    }
+    await row.waitFor({ timeout: 3000 }).catch(() => undefined);
   }
   await expect(row, 'job listed in the unassigned queue').toBeVisible({ timeout: 10_000 });
   await row.getByRole('button', { name: /Proximity Match/ }).click();

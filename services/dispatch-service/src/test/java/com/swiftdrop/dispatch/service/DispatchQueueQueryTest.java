@@ -91,6 +91,38 @@ class DispatchQueueQueryTest {
         assertThat(jobService.getUnassignedJobs(null, PageRequest.of(0, 10)).getTotalElements()).isEqualTo(4);
     }
 
+    @Test
+    void searchCoversEveryWaitingJobNotOnlyTheCurrentPage() {
+        // D27: the queue page searched only the 20 jobs it had loaded.
+        DispatchZone colombo = zone("ZONE-SEARCH");
+        Instant start = Instant.parse("2026-01-01T00:00:00Z");
+        for (int i = 0; i < 30; i++) {
+            saveJob(colombo, "SWF-Q-" + i, DispatchStatus.PENDING_DISPATCH, null, null);
+            DispatchJob job = jobRepository.findByTrackingNumber("SWF-Q-" + i).orElseThrow();
+            job.setCreatedAt(start.plusSeconds(i));
+            if (i == 0) job.setPickupCity("Jaffna");
+            if (i == 1) job.setDeliveryCity("Hambantota");
+            jobRepository.save(job);
+        }
+        saveJob(colombo, "SWF-Q-DONE", DispatchStatus.ACCEPTED, "courier-1", null);
+
+        Page<DispatchJobSummaryResponse> firstPage = jobService.getUnassignedJobs(null, null, PageRequest.of(0, 20));
+        assertThat(firstPage.getContent().get(0).getTrackingNumber()).as("newest first").isEqualTo("SWF-Q-29");
+        assertThat(firstPage.getContent()).extracting(DispatchJobSummaryResponse::getTrackingNumber).doesNotContain("SWF-Q-0");
+
+        assertThat(jobService.getUnassignedJobs(null, " swf-q-0 ", PageRequest.of(0, 20)).getContent())
+                .extracting(DispatchJobSummaryResponse::getTrackingNumber).containsExactly("SWF-Q-0");
+        assertThat(jobService.getUnassignedJobs("ZONE-SEARCH", "JAFFNA", PageRequest.of(0, 20)).getContent())
+                .extracting(DispatchJobSummaryResponse::getTrackingNumber).containsExactly("SWF-Q-0");
+        assertThat(jobService.getUnassignedJobs(null, "hambantota", PageRequest.of(0, 20)).getContent())
+                .extracting(DispatchJobSummaryResponse::getTrackingNumber).containsExactly("SWF-Q-1");
+        assertThat(jobService.getUnassignedJobs("ZONE-OTHER", "jaffna", PageRequest.of(0, 20)).getTotalElements()).isZero();
+        assertThat(jobService.getUnassignedJobs(null, "swf-q-done", PageRequest.of(0, 20)).getTotalElements())
+                .as("assigned jobs are not in the queue").isZero();
+        assertThat(jobService.getUnassignedJobs(null, "%", PageRequest.of(0, 20)).getTotalElements()).as("wildcards are literal").isZero();
+        assertThat(jobService.getUnassignedJobs(null, "", PageRequest.of(1, 20)).getContent()).hasSize(10);
+    }
+
     private static com.swiftdrop.dispatch.dto.request.CreateDispatchJobRequest request(String trackingNumber, String zoneCode) {
         var request = new com.swiftdrop.dispatch.dto.request.CreateDispatchJobRequest();
         request.setParcelId(UUID.randomUUID());

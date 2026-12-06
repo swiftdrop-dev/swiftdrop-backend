@@ -30,6 +30,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -530,11 +532,27 @@ public class DispatchJobService {
 
     @Transactional(readOnly = true)
     public Page<DispatchJobSummaryResponse> getUnassignedJobs(String zoneCode, Pageable pageable) {
+        return getUnassignedJobs(zoneCode, null, pageable);
+    }
+
+    /**
+     * The unassigned queue, filtered by zone and by text in the tracking number, pickup city or delivery city across
+     * every waiting job (D27), newest first unless the caller asks for another order.
+     */
+    @Transactional(readOnly = true)
+    public Page<DispatchJobSummaryResponse> getUnassignedJobs(String zoneCode, String query, Pageable pageable) {
         String zone = zoneCode == null || zoneCode.isBlank() ? null : zoneCode.trim();
+        String text = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        Pageable ordered = pageable.getSort().isSorted() ? pageable
+                : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                        Sort.by(Sort.Direction.DESC, "createdAt")
+                                .and(Sort.by("id")));
         return jobRepository.findUnassignedByZone(
                 Arrays.asList(DispatchStatus.PENDING_DISPATCH, DispatchStatus.DECLINED, DispatchStatus.EXPIRED),
                 zone,
-                pageable
+                pattern,
+                ordered
         ).map(dispatchMapper::toJobSummaryResponse);
     }
 

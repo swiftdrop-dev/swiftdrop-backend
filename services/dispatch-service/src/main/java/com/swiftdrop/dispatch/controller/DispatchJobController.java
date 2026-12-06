@@ -67,8 +67,9 @@ public class DispatchJobController {
     @GetMapping("/unassigned")
     public ResponseEntity<ApiResponse<Page<DispatchJobSummaryResponse>>> getUnassignedJobs(
             @RequestParam(value = "zoneCode", required = false) String zoneCode,
+            @RequestParam(value = "q", required = false) String q,
             @PageableDefault(size = 20) Pageable pageable) {
-        Page<DispatchJobSummaryResponse> page = jobService.getUnassignedJobs(zoneCode, pageable);
+        Page<DispatchJobSummaryResponse> page = jobService.getUnassignedJobs(zoneCode, q, pageable);
         return ResponseEntity.ok(ApiResponse.success(page));
     }
 
