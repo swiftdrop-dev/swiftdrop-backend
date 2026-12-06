@@ -90,7 +90,8 @@ export async function visibleMockMarkers(page: Page) {
 export const COURIER_CONTEXT: BrowserContextOptions = { permissions: ['geolocation'], geolocation: { latitude: 6.9271, longitude: 79.8612, accuracy: 10 } };
 
 /** Dispatcher: Assign Courier → find the job → Proximity Match → Assign the named courier. */
-export async function dispatcherAssign(page: Page, trackingNumber: string, courierName: string) {
+/** Dispatcher: find the job in the unassigned queue and open its Proximity Match. */
+export async function dispatcherOpenMatch(page: Page, trackingNumber: string) {
   await page.goto('/dispatcher/assign');
   await page.getByLabel('Search unassigned jobs').fill(trackingNumber);
   const row = page.locator('tr', { hasText: trackingNumber });
@@ -109,6 +110,10 @@ export async function dispatcherAssign(page: Page, trackingNumber: string, couri
   }
   await expect(row, 'job listed in the unassigned queue').toBeVisible({ timeout: 10_000 });
   await row.getByRole('button', { name: /Proximity Match/ }).click();
+}
+
+export async function dispatcherAssign(page: Page, trackingNumber: string, courierName: string) {
+  await dispatcherOpenMatch(page, trackingNumber);
   // Innermost block holding both the courier's name and an Assign button (the name also appears in the fleet panel).
   const card = page.locator('div').filter({ has: page.getByText(courierName, { exact: true }) }).filter({ has: page.getByRole('button', { name: 'Assign', exact: true }) }).last();
   await expect(card, `${courierName} among the candidates`).toBeVisible({ timeout: 20_000 });

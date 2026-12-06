@@ -32,8 +32,90 @@ export async function book(customer: Actor, label: string, over: Record<string, 
   return data(r);
 }
 
+/** Pickup pins used by tests (D13). Bookings without one are matched by zone only. */
+export const PIN = {
+  colombo: { pickupLatitude: 6.9022, pickupLongitude: 79.8612 },
+};
+
+/**
+ * A town far from Colombo, chosen per run, for tests that need couriers no other test has near them. Jobs left
+ * pending by an earlier run are offered to the nearest courier first (oldest first), so reusing one place across
+ * runs would hand this run's couriers someone else's job.
+ */
+const TOWNS = [
+    { name: 'Jaffna', lat: 9.6615, lng: 80.0255 }, { name: 'Trincomalee', lat: 8.5874, lng: 81.2152 },
+    { name: 'Batticaloa', lat: 7.7310, lng: 81.6747 }, { name: 'Hambantota', lat: 6.1241, lng: 81.1185 },
+    { name: 'Anuradhapura', lat: 8.3114, lng: 80.4037 }, { name: 'Badulla', lat: 6.9934, lng: 81.0550 },
+    { name: 'Mannar', lat: 8.9810, lng: 79.9044 }, { name: 'Ampara', lat: 7.2975, lng: 81.6820 },
+];
+
+export function remoteArea(runId: string, skip = 0) {
+  const towns = TOWNS;
+  const h = [...runId].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  const t = towns[(h + skip) % towns.length];
+  // A per-run point up to ~10 km from the town centre: couriers of a recent run (positions stay fresh for 15 min)
+  // sit elsewhere, so this run's courier at the exact point is the nearest.
+  const lat = Number((t.lat + 0.01 + ((h >>> 4) % 80) / 1000).toFixed(4));
+  const lng = Number((t.lng + 0.01 + ((h >>> 12) % 80) / 1000).toFixed(4));
+  return { name: t.name, lat, lng, pin: { pickupLatitude: lat, pickupLongitude: lng } };
+}
+
+const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+};
+
+/**
+ * remoteArea, skipping towns with an open pinned job within 40 km (pending, expired or offered, e.g. left by an
+ * earlier failed run): auto-dispatch offers those first, oldest first, so they would take this run's couriers.
+ * Read-only: nothing is cancelled.
+ */
+export async function freeRemoteArea(staff: Actor, runId: string) {
+  const open: { lat: number; lng: number }[] = [];
+  for (const status of ['PENDING_DISPATCH', 'EXPIRED', 'ASSIGNED_PENDING_ACCEPTANCE']) {
+    for (let page = 0; page < 50; page++) {
+      const r = await call('GET', `/api/v1/dispatch/jobs?status=${status}&page=${page}&size=100`, { token: staff.token, actor: staff.name });
+      expect(r.status, show(r)).toBe(200);
+      const d = data(r);
+      for (const j of d.content as any[]) {
+        if (j.pickupLatitude != null && j.pickupLongitude != null) open.push({ lat: Number(j.pickupLatitude), lng: Number(j.pickupLongitude) });
+      }
+      if (d.last ?? page + 1 >= d.totalPages) break;
+    }
+  }
+  for (let skip = 0; skip < TOWNS.length; skip++) {
+    const a = remoteArea(runId, skip);
+    if (!open.some((o) => km(o, a) < 40)) return a;
+  }
+  throw new Error('every remote test town has an open pinned job within 40 km; cancel leftover e2e jobs (needs approval)');
+}
+
+let colomboZone: Promise<void> | undefined;
+/**
+ * D13: a job without a pickup pin is matched only to couriers inside its dispatch zone. The local stack starts
+ * with no dispatch zones, so the Colombo zone (the pickup zone of test bookings) is configured once, through the
+ * dispatch API, on the local stack only. Elsewhere it must already be configured (see docs/aws-followups.md).
+ */
+export function ensureColomboDispatchZone(): Promise<void> {
+  colomboZone ??= (async () => {
+    const { seed } = await import('./actors');
+    const { LOCAL } = await import('./local');
+    const admin = await seed('admin');
+    const zones = data(await call('GET', '/api/v1/dispatch/zones', { token: admin.token, actor: admin.name })) as any[];
+    if (zones.some((z) => z.zoneCode === 'ZONE_WP_COLOMBO')) return;
+    expect(LOCAL, 'dispatch zone ZONE_WP_COLOMBO is configured (needed to match couriers for unpinned bookings)').toBe(true);
+    const r = await call('POST', '/api/v1/dispatch/zones', { token: admin.token, actor: admin.name, body: {
+      zoneCode: 'ZONE_WP_COLOMBO', zoneName: 'Colombo', description: 'Colombo pickup zone (local stack)',
+      centerLatitude: 6.9271, centerLongitude: 79.8612, radiusKm: 15 } });
+    expect([201, 409], `create dispatch zone: ${show(r)}`).toContain(r.status);
+  })();
+  return colomboZone;
+}
+
 /** Courier directory entry (provisioned on first /me), online and with a fresh GPS fix in Colombo. */
 export async function readyCourier(c: Actor, lat = 6.9271, lng = 79.8612) {
+  await ensureColomboDispatchZone();
   const me = await call('GET', '/api/v1/couriers/me', { token: c.token, actor: c.name });
   expect(me.status, `courier me: ${show(me)}`).toBe(200);
   const av = await call('PUT', '/api/v1/couriers/me/availability', { token: c.token, actor: c.name, body: { isAvailable: true } });

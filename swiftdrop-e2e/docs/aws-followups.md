@@ -79,3 +79,30 @@ Flyway does not run at normal start-up (`SWIFTDROP_DB_MIGRATE` defaults to `fals
 - merchant-service `V6__merchant_order_status_tracking.sql`: nullable `status_updated_at` and `last_status_event_id` on `merchant_orders` (D22). Additive.
 - merchant-service `V5__merchant_document_files.sql`: new table `merchant_document_files` (KYC files, up to 5 MB each, stored as `bytea`; D34). Additive. merchant-service will not start until it is applied (schema validation).
   The gateway and any ingress in front of merchant-service must accept request bodies of at least 6 MB on `POST /api/v1/merchants/onboarding/*/documents/file`.
+- parcel-service `V10__parcel_pickup_delivery_coordinates.sql`: nullable `pickup_/delivery_latitude/longitude` NUMERIC(10,7) (D13). Additive.
+- dispatch-service `V4__courier_cache_optional_contact.sql`: `courier_status_cache.courier_name` and `courier_phone` become nullable (D13). Relaxes constraints only.
+
+## 5. Dispatch zones must be configured (D13)
+
+A booking without a map pin is matched only to couriers currently inside its dispatch zone (`dispatch_zones`, keyed
+by the pricing zone code the booking carries, e.g. `ZONE_WP_COLOMBO`, with a centre and radius). No zones exist
+until an admin or dispatcher creates them (`POST /api/v1/dispatch/zones`), and with none configured, unpinned jobs
+list no couriers in Proximity Match (the page says so). Create one per pricing zone in use, for example:
+
+| zoneCode | centre (lat, lng) | radiusKm |
+|---|---|---|
+| ZONE_WP_COLOMBO | 6.9271, 79.8612 | 15 |
+| ZONE_WP_SUBURB | to be chosen | |
+| ZONE_CP_KANDY | 7.2906, 80.6337 | to be chosen |
+| ZONE_SP_GALLE | 6.0535, 80.2210 | to be chosen |
+
+The E2E suite creates `ZONE_WP_COLOMBO` (radius 15 km) on the local stack only; elsewhere it expects it to exist.
+
+## 6. On-duty courier locations go to dispatch (D13, decided 2026-12-06)
+
+tracking-service now forwards a fix from a courier who is not on a delivery to dispatch only (routing key
+`tracking.courier.location`); it stores nothing and no customer sees it. dispatch-service keeps the fix only while the
+courier directory says the courier is on duty (one lookup per fix, service credential on `GET /api/v1/couriers/{id}`),
+clears it when they are off duty, and ignores it after 15 minutes. The courier app shares while the courier is on duty
+on My Deliveries, with a banner saying only dispatch sees it. Courier-service must accept the dispatch service
+credential on that endpoint in every environment (it already does locally).

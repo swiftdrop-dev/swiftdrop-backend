@@ -1,14 +1,16 @@
 import { expect, test } from '@playwright/test';
 import { call, data, show } from '../../src/api';
 import { newUser, seed, type Actor } from '../../src/actors';
-import { book, inUnassignedQueue, jobFor, readyCourier, until, type Parcel } from '../../src/lifecycle';
+import { book, booking, freeRemoteArea, inUnassignedQueue, jobFor, readyCourier, until, type Parcel } from '../../src/lifecycle';
+import { RUN_ID } from '../../src/env';
 import { LOCAL, queues, sql } from '../../src/local';
 
 test.describe.configure({ mode: 'serial' });
 
 let admin: Actor, dispatcher: Actor, dispatcher2: Actor, customer: Actor;
-let c1: Actor, c2: Actor, c3: Actor, cFar: Actor, cOff: Actor;
+let c1: Actor, c2: Actor, c3: Actor, cFar: Actor, cFar2: Actor, cOff: Actor;
 const ids: Record<string, string> = {};
+let area: Awaited<ReturnType<typeof freeRemoteArea>>; // couriers 'far' and 'far2' are here, far from Colombo
 
 test.beforeAll(async () => {
   admin = await seed('admin'); dispatcher = await seed('dispatcher');
@@ -16,7 +18,10 @@ test.beforeAll(async () => {
   customer = await newUser('customer', 'dispatch');
   [c1, c2, c3, cFar, cOff] = await Promise.all(['c1', 'c2', 'c3', 'far', 'off'].map((l) => newUser('courier', l, admin)));
   for (const [k, c] of [['c1', c1], ['c2', c2], ['c3', c3]] as const) ids[k] = (await readyCourier(c)).courierId;
-  ids.far = (await readyCourier(cFar, 9.6615, 80.0255)).courierId; // Jaffna, ~300 km from Colombo
+  area = await freeRemoteArea(dispatcher, RUN_ID);
+  ids.far = (await readyCourier(cFar, area.lat, area.lng)).courierId;
+  cFar2 = await newUser('courier', 'far2', admin);
+  ids.far2 = (await readyCourier(cFar2, area.lat, area.lng + 0.137)).courierId; // ~15 km east
   ids.off = (await readyCourier(cOff)).courierId;
   await call('PUT', '/api/v1/couriers/me/availability', { token: cOff.token, actor: cOff.name, body: { isAvailable: false } });
 });
@@ -89,15 +94,64 @@ test('queue and job endpoints are DISPATCHER/ADMIN only', async () => {
   expect((await call('GET', '/api/v1/dispatch/jobs')).status).toBe(401);
 });
 
-test('D13: candidates are limited to 30 km and ranked by distance', async () => {
-  test.fail(true, 'D13 (P2): bookings carry no pickup coordinates, so distance is never computed and the radius never applies');
-  const p = await book(customer, 'radius');
+test('D13: with a pickup pin, candidates are located couriers within 30 km, nearest first; auto-dispatch offers the nearest', async () => {
+  // Pickup pinned in this run's remote town, where only the two remote couriers are: Colombo couriers are out of range.
+  test.info().annotations.push({ type: 'area', description: area.name });
+  const p = await book(customer, 'radius', area.pin);
   const j = await jobFor(dispatcher, p.trackingNumber);
+  try {
+  expect(j.pickupLocationKnown).toBe(true);
+  expect([Number(j.pickupLatitude), Number(j.pickupLongitude)]).toEqual([area.lat, area.lng]);
+  const r = await call('GET', `/api/v1/dispatch/jobs/${j.id}/candidates`, { token: dispatcher.token, actor: dispatcher.name });
+  expect(r.status, show(r)).toBe(200);
+  const list = data(r) as any[];
+  test.info().annotations.push({ type: 'D13', description: `${r.body?.message}: ${list.map((c) => `${c.courierName} ${c.distanceKm} km`).join('; ')}` });
+  expect(String(r.body?.message)).toMatch(/within 30 km of the pickup pin/);
+  for (const c of list) {
+    expect(c.distanceKm, `${c.courierName} has a distance`).not.toBeNull();
+    expect(Number(c.distanceKm)).toBeLessThanOrEqual(30);
+  }
+  for (const id of [c1.id, c2.id, c3.id]) expect(list.some((c) => c.courierId === id), 'Colombo couriers are out of range').toBe(false);
+  const d = list.map((c) => Number(c.distanceKm));
+  expect(d, 'ranked by distance').toEqual([...d].sort((a, b) => a - b));
+  // Auto-dispatch may already have offered it to the nearest courier (it then leaves the list).
+  expect(list.some((c) => c.courierId === cFar2.id), `second remote courier listed: ${JSON.stringify(list.map((c) => [c.courierName, c.distanceKm]))}`).toBe(true);
+  const offered = await until('auto-dispatch offer', async () => { const x = await job(j.id); return x.status === 'ASSIGNED_PENDING_ACCEPTANCE' ? x : undefined; }, 45_000, 1000);
+  expect(offered.courierId, 'offered to the nearest courier').toBe(cFar.id);
+  expect((await decide(cFar, j.id, false, 'e2e: decline the auto offer')).status).toBeLessThan(300);
+  } finally {
+    // Leave nothing pending for later runs' couriers, pass or fail.
+    const cancel = await call('POST', `/api/v1/dispatch/jobs/${j.id}/cancel?reason=${encodeURIComponent('e2e: D13 test done')}`, { token: dispatcher.token, actor: dispatcher.name });
+    expect([200, 409], show(cancel)).toContain(cancel.status);
+  }
+});
+
+test('D13: without a pin, only couriers inside the dispatch zone are listed, labelled "pickup location unknown"; never auto-assigned', async () => {
+  const p = await book(customer, 'no-pin');
+  const j = await jobFor(dispatcher, p.trackingNumber);
+  expect(j.pickupLocationKnown).toBe(false);
+  expect(j.pickupLatitude ?? null, 'no coordinates invented').toBeNull();
   const r = await call('GET', `/api/v1/dispatch/jobs/${j.id}/candidates`, { token: dispatcher.token, actor: dispatcher.name });
   const list = data(r) as any[];
-  test.info().annotations.push({ type: 'D13', description: `${list.length} candidates; far courier included: ${list.some((c) => c.courierId === ids.far || c.courierName?.includes('far'))}; distances: ${[...new Set(list.map((c) => c.distanceKm))].join(',')}` });
-  expect(list.some((c) => JSON.stringify(c).includes('courier-far'))).toBe(false);
-  expect(list.every((c) => c.distanceKm !== null)).toBe(true);
+  expect(String(r.body?.message)).toMatch(/^Pickup location unknown: couriers currently inside dispatch zone ZONE_WP_COLOMBO/);
+  expect(list.some((c) => c.courierId === c1.id), 'Colombo courier inside the zone').toBe(true);
+  for (const id of [cFar.id, cFar2.id]) expect(list.some((c) => c.courierId === id), 'remote couriers are outside the zone').toBe(false);
+  for (const c of list) {
+    expect(c.distanceKm ?? null, 'no distance from the zone centre').toBeNull();
+    expect(c.locationNote).toBe('pickup location unknown: courier is inside zone ZONE_WP_COLOMBO');
+  }
+  // Auto-dispatch runs every 15 s; an unpinned job must still be waiting for a dispatcher after two rounds.
+  await new Promise((res) => setTimeout(res, 32_000));
+  expect((await job(j.id)).status).toBe('PENDING_DISPATCH');
+});
+
+test('D13: a half or out-of-country pin is refused with a clear 400; nothing is booked', async () => {
+  for (const [over, field] of [[{ pickupLatitude: 6.9 }, 'pickup'], [{ pickupLatitude: 51.5072, pickupLongitude: -0.1276 }, 'pickup'],
+    [{ deliveryLatitude: 13.0827, deliveryLongitude: 80.2707 }, 'delivery']] as const) {
+    const r = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body: booking('bad-pin', { recipientEmail: customer.email, ...over }) });
+    expect(r.status, show(r)).toBe(400);
+    expect(String(r.body?.message)).toContain(`${field}Latitude and ${field}Longitude must be given together and lie in Sri Lanka`);
+  }
 });
 
 test('candidates exclude unavailable couriers and expose no phone numbers', async () => {
