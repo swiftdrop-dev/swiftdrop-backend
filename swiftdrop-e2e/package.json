@@ -7,7 +7,8 @@
     "stack:up": "scripts/stack-local.sh up",
     "stack:down": "scripts/stack-local.sh down",
     "health": "scripts/health-report.sh",
-    "e2e": "playwright test",
+    "e2e": "./run-e2e.sh",
+    "e2e:api": "./run-e2e.sh -- --project=smoke --project=contracts --project=access --project=journeys",
     "e2e:smoke": "playwright test --project=smoke",
     "typecheck": "tsc --noEmit"
   },
