@@ -81,6 +81,8 @@ Flyway does not run at normal start-up (`SWIFTDROP_DB_MIGRATE` defaults to `fals
   The gateway and any ingress in front of merchant-service must accept request bodies of at least 6 MB on `POST /api/v1/merchants/onboarding/*/documents/file`.
 - parcel-service `V10__parcel_pickup_delivery_coordinates.sql`: nullable `pickup_/delivery_latitude/longitude` NUMERIC(10,7) (D13). Additive.
 - dispatch-service `V4__courier_cache_optional_contact.sql`: `courier_status_cache.courier_name` and `courier_phone` become nullable (D13). Relaxes constraints only.
+- auth-service `V4__users_token_version.sql`: `users.token_version INTEGER NOT NULL DEFAULT 0` (D25). Additive; existing
+  tokens count as version 0, so nobody is signed out.
 
 ## 5. Dispatch zones must be configured (D13)
 
@@ -106,3 +108,25 @@ courier directory says the courier is on duty (one lookup per fix, service crede
 clears it when they are off duty, and ignores it after 15 minutes. The courier app shares while the courier is on duty
 on My Deliveries, with a banner saying only dispatch sees it. Courier-service must accept the dispatch service
 credential on that endpoint in every environment (it already does locally).
+
+## 7. Token revocation needs a new secret and a release order (D25)
+
+- **New secret `GATEWAY_SERVICE_TOKEN`** (32+ random bytes), given to api-gateway and auth-service only. The gateway
+  refuses to start without it. Add it to the AWS secret store and to `swiftdrop-secrets` (the k8s manifests,
+  `secrets.example.yaml`, `render-k8s-secret-env.py` and `validate-k8s.py` already expect it).
+- **auth-service must not be reachable from outside the cluster** on `/internal/**`. The gateway does not route it and
+  it needs the credential anyway; keep auth-service's Service `ClusterIP`.
+- **Access tokens now last 1 hour** (`JWT_EXPIRATION_MS` default 3 600 000) and the frontend renews them silently with
+  `POST /api/v1/auth/refresh` until 7 days after sign-in (`JWT_MAX_SESSION_MS`). If the environment sets
+  `JWT_EXPIRATION_MS` explicitly, set it to 3600000.
+- **Release order:**
+  1. Migrate auth-service (V4).
+  2. Release auth-service and the frontend together (the new claims, `/refresh`, `/internal/users/{id}/token-state`, silent renewal).
+  3. Then the gateway.
+
+  A gateway released first would answer 503 to signed-in users until auth-service has the endpoint.
+- **What users notice:**
+  - Deactivating an account or changing its role ends its sessions within about 30 s (the gateway's cache).
+  - Users are asked to sign in again after 7 days.
+  - If auth-service is down for more than 5 minutes, signed-in requests get 503 instead of being let through unchecked.
+

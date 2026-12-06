@@ -1,4 +1,14 @@
-# D25: revoking access tokens (proposal, not implemented)
+# D25: revoking access tokens (implemented 2026-12-06)
+
+Implemented as proposed below, with these differences:
+- No password change, password reset or "sign out everywhere" endpoints exist yet, so the version is bumped on
+  deactivation, reactivation and role change; those endpoints should call `User.revokeIssuedTokens()` when they are added.
+- Reactivation bumps the version too. A token newer than the gateway's cached version makes it re-read the state, so
+  a user who signs in right after being reactivated is not refused for up to 30 s.
+- The gateway cache is a small bounded map with an injectable clock rather than Caffeine (the stale fallback needs
+  custom logic either way).
+- A refresh without any token gets auth-service's usual 403 for unauthenticated calls.
+- Release notes: `aws-followups.md` §7.
 
 ## The problem
 

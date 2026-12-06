@@ -4,6 +4,7 @@ import { login, newUser, seed } from '../../src/actors';
 import { tag, tagEmail } from '../../src/env';
 import { apiOrder, approvedMerchant, merchantOrder, onboardMerchant } from '../../src/fixtures';
 import { Journey } from '../../src/journey';
+import { until } from '../../src/lifecycle';
 
 test.describe.configure({ mode: 'serial' });
 const J = new Journey('j7-admin', 'Journey 7: admin');
@@ -12,6 +13,7 @@ test.afterAll(() => J.save());
 test('journey 7: users, zones and pricing, merchant review, reports, audit', async () => {
   const admin = await seed('admin');
   const user = await newUser('customer', 'j7-user');
+  let reactivated = user;
 
   await J.step('admin', 'list, search and open a user; read stats', 'user found; no password fields', async () => {
     const list = await call('GET', `/api/v1/auth/admin/users?size=200&search=${encodeURIComponent(user.email)}`, { token: admin.token, actor: admin.name });
@@ -27,25 +29,41 @@ test('journey 7: users, zones and pricing, merchant review, reports, audit', asy
     expect(r.status, show(r)).toBe(200);
     const li = await call('POST', '/api/v1/auth/login', { body: { email: user.email, password: user.password } });
     expect([401, 403]).toContain(li.status);
-    const old = await call('GET', '/api/v1/parcels/customer/me', { token: user.token, actor: `${user.name}-old-token` });
-    test.info().annotations.push({ type: 'D25', description: `deactivated user's existing token -> ${old.status}` });
-    return { actual: `login -> ${li.status}; existing token -> ${old.status}`, services: ['auth', 'gateway', 'parcel'], defect: old.status === 200 ? 'D25' : undefined };
+    // D25: the gateway caches each account's state for 30 s, so the old token must stop working within 35 s.
+    const t0 = Date.now();
+    const old = await until('deactivated user\'s token refused', async () => {
+      const r = await call('GET', '/api/v1/parcels/customer/me', { token: user.token, actor: `${user.name}-old-token` });
+      return r.status === 401 ? r : undefined;
+    }, 35_000, 2_000);
+    const secs = Math.round((Date.now() - t0) / 1000);
+    test.info().annotations.push({ type: 'D25', description: `deactivated user's existing token -> ${old.status} after ${secs}s` });
+    return { actual: `login -> ${li.status}; existing token -> ${old.status} within ${secs}s`, services: ['auth', 'gateway', 'parcel'] };
   });
   await J.step('admin', 'reactivate the user', 'login works again', async () => {
     expect((await call('PATCH', `/api/v1/auth/admin/users/${user.id}/status`, { token: admin.token, actor: admin.name, body: { active: true } })).status).toBe(200);
     const again = await login(user.email, user.password!, user.name);
-    return { actual: `login OK as ${again.role}`, services: ['auth'] };
+    reactivated = again;
+    const before = await call('GET', '/api/v1/parcels/customer/me', { token: user.token, actor: `${user.name}-old-token` });
+    expect(before.status, 'reactivation does not bring back tokens issued before the deactivation').toBe(401);
+    const now = await call('GET', '/api/v1/parcels/customer/me', { token: again.token, actor: again.name });
+    expect(now.status, 'a token from signing in after reactivation works at once').toBe(200);
+    return { actual: `login OK as ${again.role}; pre-deactivation token still refused (${before.status})`, services: ['auth', 'gateway'] };
   });
   await J.step('admin', 'change the user role to dispatcher; try to grant admin', 'new token carries dispatcher; granting admin per policy', async () => {
     const r = await call('PUT', `/api/v1/auth/admin/users/${user.id}/role`, { token: admin.token, actor: admin.name, body: { role: 'dispatcher' } });
     expect(r.status, show(r)).toBe(200);
     const fresh = await login(user.email, user.password!, user.name);
     expect(fresh.role).toBe('dispatcher');
-    const oldToken = await call('GET', '/api/v1/dispatch/jobs?size=1', { token: user.token, actor: `${user.name}-old-token` });
+    expect((await call('GET', '/api/v1/dispatch/jobs?size=1', { token: fresh.token, actor: fresh.name })).status, 'new dispatcher token works').toBe(200);
+    // D25: the token issued before the role change (as a customer) is refused within the cache window.
+    const oldToken = await until('pre-change token refused', async () => {
+      const x = await call('GET', '/api/v1/parcels/customer/me', { token: reactivated.token, actor: `${user.name}-old-token` });
+      return x.status === 401 ? x : undefined;
+    }, 35_000, 2_000);
     const toAdmin = await call('PUT', `/api/v1/auth/admin/users/${user.id}/role`, { token: admin.token, actor: admin.name, body: { role: 'admin' } });
     const self = await call('PUT', `/api/v1/auth/admin/users/${admin.id}/role`, { token: admin.token, actor: admin.name, body: { role: 'customer' } });
     await call('PUT', `/api/v1/auth/admin/users/${user.id}/role`, { token: admin.token, actor: admin.name, body: { role: 'customer' } });
-    return { actual: `new token role ${fresh.role}; old customer token on dispatch -> ${oldToken.status}; grant admin -> ${toAdmin.status}; admin demotes self -> ${self.status}`, services: ['auth', 'gateway'] };
+    return { actual: `new token role ${fresh.role}; pre-change customer token -> ${oldToken.status}; grant admin -> ${toAdmin.status}; admin demotes self -> ${self.status}`, services: ['auth', 'gateway'] };
   });
 
   const code = `ZE2E${Date.now().toString().slice(-8)}`;
