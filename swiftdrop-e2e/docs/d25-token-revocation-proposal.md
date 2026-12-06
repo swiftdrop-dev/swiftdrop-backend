@@ -21,7 +21,7 @@ refresh token, and the gateway and every service check only the signature and ex
 
 Three small changes. Together they cut revocation to about 30 seconds without new infrastructure.
 
-1. **Token version in auth-service.** Add `users.token_version INT NOT NULL DEFAULT 0` (V4, additive). Every token
+1. **Token version in auth-service.** Add `users.token_version INT NOT NULL DEFAULT 0` (V5, additive; shipped as V5 because shared databases already record an unrelated V4). Every token
    carries it as a `tv` claim. auth-service increments it when an account is deactivated, its role changes, its
    password is changed or reset, or the user chooses "sign out everywhere". Reactivating an account does not bring
    old tokens back.
@@ -66,5 +66,5 @@ Three small changes. Together they cut revocation to about 30 seconds without ne
 
 ## Rollout
 
-Release auth-service (migration V4, the `tv` claim, the internal endpoint, refresh) before the gateway. Then release
+Release auth-service (migration V5, the `tv` claim, the internal endpoint, refresh) before the gateway. Then release
 the gateway check. Release the frontend's silent refresh before lowering `JWT_EXPIRATION_MS` to 1 hour.

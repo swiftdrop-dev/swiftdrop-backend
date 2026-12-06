@@ -82,7 +82,7 @@ Flyway does not run at normal start-up (`SWIFTDROP_DB_MIGRATE` defaults to `fals
 - parcel-service `V10__parcel_pickup_delivery_coordinates.sql`: nullable `pickup_/delivery_latitude/longitude` NUMERIC(10,7) (D13). Additive.
 - dispatch-service `V4__courier_cache_optional_contact.sql`: `courier_status_cache.courier_name` and `courier_phone` become nullable (D13). Relaxes constraints only.
 - dispatch-service `V5__seed_dispatch_zones.sql`: inserts the four dispatch zones (§5). Keeps existing rows.
-- auth-service `V4__users_token_version.sql`: `users.token_version INTEGER NOT NULL DEFAULT 0` (D25). Additive; existing
+- auth-service `V5__users_token_version.sql`: `users.token_version INTEGER NOT NULL DEFAULT 0` (D25). Additive; existing
   tokens count as version 0, so nobody is signed out.
 
 ## 5. Dispatch zones are seeded by migration (D13)
@@ -126,7 +126,7 @@ credential on that endpoint in every environment (it already does locally).
   `POST /api/v1/auth/refresh` until 7 days after sign-in (`JWT_MAX_SESSION_MS`). If the environment sets
   `JWT_EXPIRATION_MS` explicitly, set it to 3600000.
 - **Release order:**
-  1. Migrate auth-service (V4).
+  1. Migrate auth-service (V5).
   2. Release auth-service and the frontend together (the new claims, `/refresh`, `/internal/users/{id}/token-state`, silent renewal).
   3. Then the gateway.
 
@@ -150,7 +150,7 @@ whose migration is missing (deployment log row 21). AWS should currently be at m
 
 | Database | Role | On main | New, in order |
 |---|---|---|---|
-| `auth_db` | auth-service | V3 | `V4__users_token_version.sql` (column `token_version`, default 0) |
+| `auth_db` | auth-service | V3 (+ orphan V4, below) | `V5__users_token_version.sql` (column `token_version`, default 0) |
 | `parcel_db` | parcel-service | V8 | `V9__parcel_contact_emails.sql`, `V10__parcel_pickup_delivery_coordinates.sql` (nullable columns) |
 | `merchantdb` | merchant-service | V4 | `V5__merchant_document_files.sql` (new table), `V6__merchant_order_status_tracking.sql` (nullable columns) |
 | `dispatcherdb` | dispatch-service | V2 | `V3__job_zone_code.sql` (column, backfill, index), `V4__courier_cache_optional_contact.sql` (drops NOT NULL), `V5__seed_dispatch_zones.sql` (four zones, keeps existing rows) |
@@ -177,8 +177,15 @@ kubectl -n swiftdrop wait --for=condition=complete "job/migrate-$svc" --timeout=
 ```
 
 Run it for auth-service, parcel-service, merchant-service and dispatch-service. Flyway validates the applied versions
-first: if V8 in `parcel_db` (applied by hand, row 23) has a different checksum, the Job stops before changing anything;
-then fix the recorded checksum with `flyway repair` rather than editing history by hand. Undo per migration is
+first and stops before changing anything if they don't match the files.
+
+**AWS has two orphan rows that fail that validation** (checked 2026-12-06). The Neon restore brought migrations that
+exist in no branch: `parcel_db` V7 "create parcel feedback" and `auth_db` V4 "create audit logs" (both
+`neondb_owner`, 2026-12-03). The parcel Job fails with "Detected applied migration not resolved locally: 7" and the auth
+Job with a checksum mismatch for version 4. That is why the token-version migration is V5. Before the Jobs, run
+`flyway repair` once on `parcel_db` and `auth_db` (after an RDS snapshot): it marks those two rows as deleted and
+leaves their tables (`parcel_feedback`, `audit_logs`) in place. V8 in `parcel_db` (applied by hand, row 23) matches the
+file (checksum -886329188). Undo per migration is
 `DROP` of what it added plus `DELETE FROM flyway_schema_history WHERE version = '<n>'`; V5 inserts only the four zone
 codes listed in §5.
 
