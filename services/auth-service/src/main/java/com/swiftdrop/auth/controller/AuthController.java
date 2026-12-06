@@ -1,5 +1,8 @@
 package com.swiftdrop.auth.controller;
 
+import com.swiftdrop.auth.security.JwtUtil;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.bind.annotation.RequestHeader;
 import com.swiftdrop.auth.dto.request.LoginRequest;
 import com.swiftdrop.auth.dto.request.RegisterRequest;
 import com.swiftdrop.auth.dto.response.AuthResponse;
@@ -14,9 +17,11 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final JwtUtil jwtUtil;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, JwtUtil jwtUtil) {
         this.authService = authService;
+        this.jwtUtil = jwtUtil;
     }
 
     /**
@@ -36,6 +41,19 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         AuthResponse response = authService.login(request);
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * POST /api/v1/auth/refresh (D25)
+     * Exchanges a still-valid token for a fresh one while the account is active and unchanged and the session is
+     * under its cap; otherwise 401 and the client signs in again.
+     */
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthResponse> refresh(@RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        String token = authorization.substring("Bearer ".length()).trim();
+        AuthResponse response = authService.refresh(
+                jwtUtil.extractUserId(token), jwtUtil.extractTokenVersion(token), jwtUtil.extractAuthTime(token));
         return ResponseEntity.ok(response);
     }
 

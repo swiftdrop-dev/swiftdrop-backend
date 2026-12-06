@@ -42,6 +42,10 @@ public class User {
     @Column(name = "active", nullable = false)
     private boolean active = true;
 
+    /** D25: incremented whenever existing tokens must stop working (deactivation, role change). */
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
     @Column(name = "provider", nullable = false)
     private String provider = "local";
 
@@ -117,6 +121,11 @@ public class User {
 
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; }
+
+    public int getTokenVersion() { return tokenVersion; }
+
+    /** Makes every token issued so far invalid at the gateway (within its cache window) and for refresh. */
+    public void revokeIssuedTokens() { this.tokenVersion++; }
 
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }

@@ -23,12 +23,15 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
+    private final com.swiftdrop.auth.security.GatewayServiceAuthenticationFilter gatewayServiceFilter;
 
     @Value("${cors.allowed-origins}")
     private String allowedOrigins;
 
-    public SecurityConfig(JwtAuthFilter jwtAuthFilter) {
+    public SecurityConfig(JwtAuthFilter jwtAuthFilter,
+                          com.swiftdrop.auth.security.GatewayServiceAuthenticationFilter gatewayServiceFilter) {
         this.jwtAuthFilter = jwtAuthFilter;
+        this.gatewayServiceFilter = gatewayServiceFilter;
     }
 
     @Bean
@@ -60,11 +63,14 @@ public class SecurityConfig {
                             "/actuator/info"
                     ).permitAll()
                     .requestMatchers("/api/v1/auth/admin/**").hasRole("ADMIN")
+                    // D25: the gateway's token check; its own credential only, never a user token.
+                    .requestMatchers("/internal/**").hasRole(com.swiftdrop.auth.security.GatewayServiceAuthenticationFilter.ROLE)
                     .anyRequest().authenticated()
             )
 
             // JWT filter runs before the standard username/password filter
-            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterAfter(gatewayServiceFilter, JwtAuthFilter.class);
 
         return http.build();
     }
