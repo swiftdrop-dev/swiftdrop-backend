@@ -20,6 +20,11 @@ test.beforeAll(async () => {
     const list = data(r)?.content ?? data(r);
     return Array.isArray(list) && list.length ? String(list[0].id) : undefined;
   });
+  // tracking-service builds its record from the same event as notification-service, independently: wait for it too.
+  await until('tracking record', async () => {
+    const r = await call('GET', `/api/v1/tracking/${parcel.trackingNumber}`, { token: owner.token, actor: owner.name });
+    return r.status === 200 ? true : undefined;
+  });
 });
 
 const reads = () => [
