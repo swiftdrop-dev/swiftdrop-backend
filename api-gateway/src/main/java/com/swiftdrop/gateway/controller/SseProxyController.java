@@ -1,5 +1,12 @@
 package com.swiftdrop.gateway.controller;
 
+import com.swiftdrop.gateway.security.AuthenticatedJwtPrincipal;
+import com.swiftdrop.gateway.security.TokenRevocationCheck;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import java.time.Clock;
+import java.time.Instant;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -34,22 +41,30 @@ public class SseProxyController {
     private final String trackingServiceUrl;
     private final String notificationServiceUrl;
     private final Duration responseHeadersTimeout;
+    private final TokenRevocationCheck revocationCheck;
+    private final Clock clock;
+
+    /** D25: how often an open stream re-checks that its token was not revoked (checked as data or heartbeats pass). */
+    static final Duration RECHECK_EVERY = Duration.ofSeconds(20);
 
     @Autowired
     public SseProxyController(
             @Value("${services.tracking.url:http://localhost:8087}") String trackingServiceUrl,
             @Value("${services.notification.url:http://localhost:8088}") String notificationServiceUrl,
-            @Value("${gateway.sse.response-headers-timeout:15s}") Duration responseHeadersTimeout) {
+            @Value("${gateway.sse.response-headers-timeout:15s}") Duration responseHeadersTimeout,
+            TokenRevocationCheck revocationCheck) {
         this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(),
-                trackingServiceUrl, notificationServiceUrl, responseHeadersTimeout);
+                trackingServiceUrl, notificationServiceUrl, responseHeadersTimeout, revocationCheck, Clock.systemUTC());
     }
 
     SseProxyController(HttpClient httpClient, String trackingServiceUrl, String notificationServiceUrl,
-                       Duration responseHeadersTimeout) {
+                       Duration responseHeadersTimeout, TokenRevocationCheck revocationCheck, Clock clock) {
         this.httpClient = httpClient;
         this.trackingServiceUrl = trackingServiceUrl;
         this.notificationServiceUrl = notificationServiceUrl;
         this.responseHeadersTimeout = responseHeadersTimeout;
+        this.revocationCheck = java.util.Objects.requireNonNull(revocationCheck, "revocationCheck");
+        this.clock = clock;
     }
 
     @GetMapping({
@@ -100,11 +115,21 @@ public class SseProxyController {
         }
 
         InputStream events = upstream.body();
+        AuthenticatedJwtPrincipal user = currentUser();
         StreamingResponseBody relay = out -> {
             byte[] buffer = new byte[8192];
+            Instant checkedAt = clock.instant();
             try (events) {
                 int read;
                 while ((read = events.read(buffer)) != -1) {
+                    if (user != null && !clock.instant().isBefore(checkedAt.plus(RECHECK_EVERY))) {
+                        checkedAt = clock.instant();
+                        if (revocationCheck.check(user.subject(), user.tokenVersion()) != TokenRevocationCheck.Decision.ALLOW) {
+                            // Revoked (or unverifiable): end the stream; the client's reconnect is checked afresh.
+                            log.info("Stream closed: token no longer accepted [path={}]", path);
+                            break;
+                        }
+                    }
                     out.write(buffer, 0, read);
                     out.flush();
                 }
@@ -120,6 +145,11 @@ public class SseProxyController {
                 // Disables response buffering in nginx-style reverse proxies in front of the gateway
                 .header("X-Accel-Buffering", "no")
                 .body(relay);
+    }
+
+    private static AuthenticatedJwtPrincipal currentUser() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getPrincipal() instanceof AuthenticatedJwtPrincipal p ? p : null;
     }
 
     private static byte[] readBounded(InputStream body) {

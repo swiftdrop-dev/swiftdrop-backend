@@ -53,7 +53,13 @@ public final class JwtTokenValidator {
                 throw new IllegalArgumentException("JWT claims are invalid");
             }
 
-            return new AuthenticatedJwtPrincipal(subject, (String) roleClaim, emailClaim);
+            // D25: tokens issued before token versions existed carry no "tv" and count as version 0.
+            Object tv = claims.get("tv");
+            if (tv != null && !(tv instanceof Number)) {
+                throw new IllegalArgumentException("JWT claims are invalid");
+            }
+            int tokenVersion = tv == null ? 0 : ((Number) tv).intValue();
+            return new AuthenticatedJwtPrincipal(subject, (String) roleClaim, emailClaim, tokenVersion);
         } catch (RuntimeException exception) {
             throw new JwtTokenValidationException();
         }
