@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -254,6 +255,8 @@ def check_sources() -> None:
     if nested.exists() and "../../" in nested.read_text():
         fail("k8s/overlays/cloud still references the parent kustomization and creates a cycle")
     compose = (ROOT / "docker-compose.yml").read_text()
+    # Image tags may be overridable (`swiftdrop/x:${SWIFTDROP_IMAGE_TAG:-1.0.0}`); the default must match the manifests.
+    compose = re.sub(r"\$\{[A-Z0-9_]+:-([^}]+)\}", r"\1", compose)
     for image in APP_IMAGES.values():
         if f"image: {image}" not in compose:
             fail(f"docker-compose.yml does not set {image}")
