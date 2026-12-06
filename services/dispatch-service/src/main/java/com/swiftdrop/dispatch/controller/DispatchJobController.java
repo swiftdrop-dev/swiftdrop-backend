@@ -102,7 +102,7 @@ public class DispatchJobController {
             @RequestParam(value = "maxRadiusKm", required = false) BigDecimal maxRadiusKm) {
         DispatchJob job = jobService.getJobEntity(id);
         List<CourierCandidateResponse> candidates = candidateService.findCandidates(job, maxRadiusKm);
-        return ResponseEntity.ok(ApiResponse.success(candidates));
+        return ResponseEntity.ok(ApiResponse.success(candidateService.describeBasis(job, maxRadiusKm), candidates));
     }
 
     @PostMapping("/{id}/assign")

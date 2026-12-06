@@ -15,6 +15,8 @@ public class CourierCandidateResponse {
     private Integer activeDeliveriesCount;
     private Integer maxCapacity;
     private Double matchScore;
+    /** D13: why this courier is listed when the distance cannot be computed, e.g. "pickup location unknown: …". */
+    private String locationNote;
 
     public CourierCandidateResponse() {
     }
@@ -99,5 +101,13 @@ public class CourierCandidateResponse {
 
     public void setMatchScore(Double matchScore) {
         this.matchScore = matchScore;
+    }
+
+    public String getLocationNote() {
+        return locationNote;
+    }
+
+    public void setLocationNote(String locationNote) {
+        this.locationNote = locationNote;
     }
 }

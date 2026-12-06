@@ -31,6 +31,10 @@ public interface DispatchJobRepository extends JpaRepository<DispatchJob, UUID> 
 
     List<DispatchJob> findByStatusIn(Collection<DispatchStatus> statuses);
 
+    /** D13: auto-dispatch only considers jobs with a pickup pin, oldest first (unpinned jobs never block the batch). */
+    Page<DispatchJob> findByStatusInAndPickupLatitudeIsNotNullAndPickupLongitudeIsNotNullOrderByCreatedAtAsc(
+            Collection<DispatchStatus> statuses, Pageable pageable);
+
     List<DispatchJob> findByCourierIdAndStatusIn(String courierId, Collection<DispatchStatus> statuses);
 
     long countByCourierIdAndStatusIn(String courierId, Collection<DispatchStatus> statuses);
