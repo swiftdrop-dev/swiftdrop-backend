@@ -83,7 +83,12 @@ test.describe('reporting-service', () => {
 
   test('D18: status-distribution buckets add up to the total', async () => {
     test.fail(true, 'D18 (P3): assigned parcels are counted in both "In Transit" (parcel-service) and "Assigned" (dispatch)');
-    const admin = await seed('admin');
+    const admin = await seed('admin'), dispatcher = await seed('dispatcher');
+    // The double count needs a parcel that is assigned right now; on an empty database (CI) there may be none, so
+    // make one instead of relying on what earlier runs left behind.
+    const customer = await newUser('customer', 'd18'), courier = await newUser('courier', 'd18', admin);
+    const { courierId } = await readyCourier(courier);
+    await assignAndAccept(dispatcher, courier, courierId, await book(customer, 'd18'), customer);
     const dist = data(await call('GET', '/api/v1/reports/status-distribution', { token: admin.token, actor: admin.name }));
     const sum = dist.distribution.reduce((s: number, x: any) => s + x.count, 0);
     test.info().annotations.push({ type: 'D18', description: `buckets sum ${sum} vs total ${dist.total}` });
