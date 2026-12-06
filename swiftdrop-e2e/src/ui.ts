@@ -20,6 +20,14 @@ const benign = (url: string, err: string) => /net::ERR_ABORTED|NS_BINDING_ABORTE
 export type RolePage = { page: Page; context: BrowserContext; problems: string[]; notes: string[]; close: () => Promise<void> };
 
 /**
+ * tracking-service accepts one location fix per courier per short interval and answers 429 to a faster one. The
+ * harness posts a fix through the API when it readies a courier (readyCourier), and an on-duty courier's page sends
+ * its own first fix moments later (D13), so that first fix can get 429. The page backs off and retries
+ * (useCourierLocationSharing), so this is recorded as a note, not a problem.
+ */
+const LOCATION_RATE_LIMIT = /(http 429: POST \/api\/v1\/tracking\/couriers\/me\/location|status of 429 \(\) \[\/api\/v1\/tracking\/couriers\/me\/location\])/;
+
+/**
  * Local stack only: Docker Desktop's port forwarding keeps a closed browser stream open on the container side until
  * its 30-minute timeout (checked from inside the Docker network: there notification-service frees it within 40 s).
  * The single seed admin, signed in by several runs, then hits the 5-streams-per-user cap. Such 429s on a live
@@ -37,7 +45,7 @@ export async function rolePage(browser: Browser, name: string, opts: { allow?: R
   const push = (s: string) => {
     if (allowed(s)) return;
     const line = `${page.url().replace(BASE_URL, '')} :: ${s}`.slice(0, 300);
-    (LOCAL && LOCAL_STREAM_CAP.test(s) ? notes : problems).push(line);
+    ((LOCAL && LOCAL_STREAM_CAP.test(s)) || LOCATION_RATE_LIMIT.test(s) ? notes : problems).push(line);
   };
   page.on('console', (m) => { if (m.type() === 'error') push(`console: ${m.text()}${/Failed to load resource/.test(m.text()) ? ` [${m.location().url.replace(BASE_URL, '')}]` : ''}`); });
   page.on('pageerror', (e) => push(`pageerror: ${e.message}`));
