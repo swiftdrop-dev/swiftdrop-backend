@@ -21,8 +21,10 @@ export default defineConfig({
     { name: 'contracts', testMatch: /contracts\/.*\.spec\.ts/ },
     { name: 'access', testMatch: /access\/.*\.spec\.ts/ },
     { name: 'journeys', testMatch: /journeys\/.*\.spec\.ts/, timeout: 300_000 },
-    { name: 'ui', testMatch: /ui\/.*\.spec\.ts/, use: { ...devices['Desktop Chrome'], trace: 'off', actionTimeout: 15_000, navigationTimeout: 20_000 }, timeout: 300_000 },
+    // One browser journey at a time: three in parallel plus the full stack exhaust the local Docker VM's memory.
+    { name: 'ui', workers: 1, testMatch: /ui\/.*\.spec\.ts/, use: { ...devices['Desktop Chrome'], trace: 'off', actionTimeout: 15_000, navigationTimeout: 20_000 }, timeout: 300_000 },
     // Stops/starts containers: only after every other project has finished.
-    { name: 'disruptive', testMatch: /disruptive\/.*\.spec\.ts/, dependencies: ['smoke', 'contracts', 'access', 'journeys', 'ui'], timeout: 300_000 },
+    // One at a time: each test stops containers the others need.
+    { name: 'disruptive', testMatch: /disruptive\/.*\.spec\.ts/, dependencies: ['smoke', 'contracts', 'access', 'journeys', 'ui'], timeout: 300_000, workers: 1 },
   ],
 });
