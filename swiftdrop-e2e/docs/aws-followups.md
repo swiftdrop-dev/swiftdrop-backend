@@ -289,3 +289,15 @@ E2E_WORKERS=2 \
 - **Real couriers:** the D13 tests put test couriers on duty near Colombo and book pinned parcels. Auto-dispatch offers a
   pinned job to the nearest on-duty courier, which could be a real one. Run when no real courier is on duty, or skip
   `--grep-invert D13`.
+
+## 9. Backlog from the AWS release (2026-12-06)
+
+- **auth-service should fail fast without `GATEWAY_SERVICE_TOKEN`.** Today it starts, logs "GATEWAY_SERVICE_TOKEN is
+  not set: /internal endpoints refuse every caller" and stays Ready, so a new gateway answers 503
+  `AUTH_CHECK_UNAVAILABLE` to every signed-in request. That happened in the first release attempt: the pod started
+  seconds before External Secrets added the key. Make readiness (or start-up, outside the local profile) fail when the
+  token is missing, as the gateway already does.
+- **Restart pods when their secrets change.** The chart reads secrets with `envFrom`, only at container start, and its
+  `checksum/config` annotation covers the ConfigMaps, not the External Secrets output. Options: Stakater Reloader
+  (annotate the Deployments), or a checksum of the ExternalSecret spec in the pod template. Until then the release
+  runbook applies the ExternalSecrets first, waits for the key, and restarts auth-service after the upgrade.
