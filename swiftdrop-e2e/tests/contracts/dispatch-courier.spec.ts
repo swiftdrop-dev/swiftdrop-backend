@@ -275,6 +275,22 @@ test('courier /me and availability: couriers only; idle location is not stored',
 });
   const cols = sql('dispatcherdb', "select column_name from information_schema.columns where table_name='courier_status_cache'").map((r) => r[0]);
 
+test('every pricing zone a booking can carry has an active dispatch zone, seeded by migration (no manual step)', async () => {
+  // The four codes the booking form and merchant orders map Sri Lanka's 25 districts to (pricing-service V1).
+  const bookable = ['ZONE_WP_COLOMBO', 'ZONE_WP_SUBURB', 'ZONE_CP_KANDY', 'ZONE_SP_GALLE'];
+  const pricing = (data(await call('GET', '/api/v1/zones')) ?? []) as any[];
+  for (const code of bookable) expect(pricing.map((z) => z.code ?? z.zoneCode), `pricing zone ${code}`).toContain(code);
+  const zones = data(await call('GET', '/api/v1/dispatch/zones', { token: dispatcher.token, actor: dispatcher.name })) as any[];
+  for (const code of bookable) {
+    const z = zones.find((x) => x.zoneCode === code);
+    expect(z, `dispatch zone ${code}`).toBeTruthy();
+    expect(z.isActive ?? z.active, code).not.toBe(false);
+    expect(Number(z.radiusKm), code).toBeGreaterThan(0);
+    expect(Number(z.centerLatitude), code).toBeGreaterThan(5.8);
+    expect(Number(z.centerLatitude), code).toBeLessThan(10);
+  }
+});
+
 test('dispatch zones: list for dispatcher/courier/admin; create for dispatcher/admin only', async () => {
   for (const a of [dispatcher, c1, admin]) expect((await call('GET', '/api/v1/dispatch/zones', { token: a.token, actor: a.name })).status, a.name).toBe(200);
   for (const a of [customer, c1]) {

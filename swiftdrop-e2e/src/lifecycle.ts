@@ -91,31 +91,8 @@ export async function freeRemoteArea(staff: Actor, runId: string) {
   throw new Error('every remote test town has an open pinned job within 40 km; cancel leftover e2e jobs (needs approval)');
 }
 
-let colomboZone: Promise<void> | undefined;
-/**
- * D13: a job without a pickup pin is matched only to couriers inside its dispatch zone. The local stack starts
- * with no dispatch zones, so the Colombo zone (the pickup zone of test bookings) is configured once, through the
- * dispatch API, on the local stack only. Elsewhere it must already be configured (see docs/aws-followups.md).
- */
-export function ensureColomboDispatchZone(): Promise<void> {
-  colomboZone ??= (async () => {
-    const { seed } = await import('./actors');
-    const { LOCAL } = await import('./local');
-    const admin = await seed('admin');
-    const zones = data(await call('GET', '/api/v1/dispatch/zones', { token: admin.token, actor: admin.name })) as any[];
-    if (zones.some((z) => z.zoneCode === 'ZONE_WP_COLOMBO')) return;
-    expect(LOCAL, 'dispatch zone ZONE_WP_COLOMBO is configured (needed to match couriers for unpinned bookings)').toBe(true);
-    const r = await call('POST', '/api/v1/dispatch/zones', { token: admin.token, actor: admin.name, body: {
-      zoneCode: 'ZONE_WP_COLOMBO', zoneName: 'Colombo', description: 'Colombo pickup zone (local stack)',
-      centerLatitude: 6.9271, centerLongitude: 79.8612, radiusKm: 15 } });
-    expect([201, 409], `create dispatch zone: ${show(r)}`).toContain(r.status);
-  })();
-  return colomboZone;
-}
-
 /** Courier directory entry (provisioned on first /me), online and with a fresh GPS fix in Colombo. */
 export async function readyCourier(c: Actor, lat = 6.9271, lng = 79.8612) {
-  await ensureColomboDispatchZone();
   const me = await call('GET', '/api/v1/couriers/me', { token: c.token, actor: c.name });
   expect(me.status, `courier me: ${show(me)}`).toBe(200);
   const av = await call('PUT', '/api/v1/couriers/me/availability', { token: c.token, actor: c.name, body: { isAvailable: true } });

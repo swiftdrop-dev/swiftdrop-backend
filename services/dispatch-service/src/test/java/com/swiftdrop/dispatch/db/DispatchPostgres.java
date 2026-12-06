@@ -21,10 +21,12 @@ public final class DispatchPostgres {
 
     public static final String UPGRADE_URL;
     public static final String RUNTIME_URL;
-    /** Migrated to the latest version (V1..V3). */
+    /** Migrated to the latest version. */
     public static final String BASELINE_URL;
     /** Separate database for tests that commit data across threads. */
     public static final String CONCURRENCY_URL;
+    /** Empty until the test that uses it starts dispatch-service on it (D13: a fresh database needs no manual step). */
+    public static final String FRESH_URL;
 
     static {
         try {
@@ -59,11 +61,13 @@ public final class DispatchPostgres {
                 statement.execute("CREATE DATABASE dispatch_runtime");
                 statement.execute("CREATE DATABASE dispatch_baseline");
                 statement.execute("CREATE DATABASE dispatch_concurrency");
+                statement.execute("CREATE DATABASE dispatch_fresh");
             }
             UPGRADE_URL = url("dispatch_upgrade");
             RUNTIME_URL = url("dispatch_runtime");
             BASELINE_URL = url("dispatch_baseline");
             CONCURRENCY_URL = url("dispatch_concurrency");
+            FRESH_URL = url("dispatch_fresh");
         } catch (Exception exception) {
             throw new IllegalStateException("Could not start disposable PostgreSQL", exception);
         }

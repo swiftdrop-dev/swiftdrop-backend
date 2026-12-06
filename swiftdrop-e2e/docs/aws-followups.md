@@ -81,24 +81,30 @@ Flyway does not run at normal start-up (`SWIFTDROP_DB_MIGRATE` defaults to `fals
   The gateway and any ingress in front of merchant-service must accept request bodies of at least 6 MB on `POST /api/v1/merchants/onboarding/*/documents/file`.
 - parcel-service `V10__parcel_pickup_delivery_coordinates.sql`: nullable `pickup_/delivery_latitude/longitude` NUMERIC(10,7) (D13). Additive.
 - dispatch-service `V4__courier_cache_optional_contact.sql`: `courier_status_cache.courier_name` and `courier_phone` become nullable (D13). Relaxes constraints only.
+- dispatch-service `V5__seed_dispatch_zones.sql`: inserts the four dispatch zones (§5). Keeps existing rows.
 - auth-service `V4__users_token_version.sql`: `users.token_version INTEGER NOT NULL DEFAULT 0` (D25). Additive; existing
   tokens count as version 0, so nobody is signed out.
 
-## 5. Dispatch zones must be configured (D13)
+## 5. Dispatch zones are seeded by migration (D13)
 
 A booking without a map pin is matched only to couriers currently inside its dispatch zone (`dispatch_zones`, keyed
-by the pricing zone code the booking carries, e.g. `ZONE_WP_COLOMBO`, with a centre and radius). No zones exist
-until an admin or dispatcher creates them (`POST /api/v1/dispatch/zones`), and with none configured, unpinned jobs
-list no couriers in Proximity Match (the page says so). Create one per pricing zone in use, for example:
+by the pricing zone code the booking carries). dispatch-service `V5__seed_dispatch_zones.sql` creates one zone per
+pricing zone, so a fresh database dispatches correctly with no manual step. It runs with the other migrations (§4).
+Existing rows are kept (`ON CONFLICT DO NOTHING`), so a zone an admin already created or adjusted is not overwritten.
 
-| zoneCode | centre (lat, lng) | radiusKm |
-|---|---|---|
-| ZONE_WP_COLOMBO | 6.9271, 79.8612 | 15 |
-| ZONE_WP_SUBURB | to be chosen | |
-| ZONE_CP_KANDY | 7.2906, 80.6337 | to be chosen |
-| ZONE_SP_GALLE | 6.0535, 80.2210 | to be chosen |
+| zoneCode | centre (lat, lng) | radiusKm | covers |
+|---|---|---|---|
+| ZONE_WP_COLOMBO | 6.9271, 79.8612 | 40 | Colombo district |
+| ZONE_WP_SUBURB | 6.84, 79.96 | 60 | Gampaha, Kalutara |
+| ZONE_CP_KANDY | 8.29, 80.74 | 200 | Kandy and the other 17 districts priced in this zone, Jaffna to Monaragala |
+| ZONE_SP_GALLE | 6.27, 80.66 | 90 | Galle, Matara, Hambantota, Ratnapura |
 
-The E2E suite creates `ZONE_WP_COLOMBO` (radius 15 km) on the local stack only; elsewhere it expects it to exist.
+Each circle is the smallest around its districts' capitals plus at least 25 km for the districts' extent (checked by
+`SeededDispatchZonesTest`). The pricing zones are coarse, so `ZONE_CP_KANDY` covers most of the island: an unpinned
+booking there lists couriers anywhere in it, labelled "pickup location unknown". Pinned bookings are matched by
+distance and are not affected. `FreshDatabaseDispatchTest` starts dispatch-service on an empty PostgreSQL database and
+checks the zones exist and an unpinned Jaffna booking finds a courier in Jaffna. If a pricing zone is added later, add
+its dispatch zone in a new migration.
 
 ## 6. On-duty courier locations go to dispatch (D13, decided 2026-12-06)
 
