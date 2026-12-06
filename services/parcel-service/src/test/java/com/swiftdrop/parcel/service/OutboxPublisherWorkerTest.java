@@ -34,7 +34,8 @@ class OutboxPublisherWorkerTest {
 
     @BeforeEach
     void setUp() {
-        worker = new OutboxPublisherWorker(outboxEventRepository, rabbitTemplate);
+        worker = new OutboxPublisherWorker(outboxEventRepository, rabbitTemplate,
+                org.springframework.transaction.support.TransactionOperations.withoutTransaction());
     }
 
     @Test
@@ -106,5 +107,43 @@ class OutboxPublisherWorkerTest {
         worker.handleParcelBooked(new ParcelBookedApplicationEvent("prc-104"));
 
         verify(outboxEventRepository).findTop50ByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING);
+    }
+
+    // ── D39: a burst is drained in one cycle, up to a cap, instead of 50 events per 5-second cycle ──
+
+    private static java.util.List<OutboxEvent> batch(int n) {
+        java.util.List<OutboxEvent> events = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) events.add(new OutboxEvent("PARCEL", "burst-" + i, "PARCEL_CREATED", "{\"n\":" + i + "}"));
+        return events;
+    }
+
+    @org.junit.jupiter.api.Test
+    void d39_keepsPublishingWhileBatchesComeBackFullThenStopsAtAPartialOne() {
+        when(outboxEventRepository.findTop50ByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING))
+                .thenReturn(batch(50), batch(50), batch(50), batch(7), batch(50));
+        worker.publishPendingEvents();
+        org.mockito.Mockito.verify(outboxEventRepository, org.mockito.Mockito.times(4)).findTop50ByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING);
+        org.mockito.Mockito.verify(outboxEventRepository, org.mockito.Mockito.times(4)).saveAll(org.mockito.ArgumentMatchers.anyList());
+    }
+
+    @org.junit.jupiter.api.Test
+    void d39_yieldsAfterTenFullBatchesInOneCycle() {
+        when(outboxEventRepository.findTop50ByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING)).thenAnswer(i -> batch(50));
+        worker.publishPendingEvents();
+        org.mockito.Mockito.verify(outboxEventRepository, org.mockito.Mockito.times(OutboxPublisherWorker.MAX_BATCHES_PER_CYCLE))
+                .findTop50ByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING);
+        org.assertj.core.api.Assertions.assertThat(OutboxPublisherWorker.MAX_BATCHES_PER_CYCLE).isEqualTo(10);
+    }
+
+    @org.junit.jupiter.api.Test
+    void d39_aPublishFailureEndsTheCycle() {
+        java.util.List<OutboxEvent> first = batch(50);
+        when(outboxEventRepository.findTop50ByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING)).thenReturn(first, batch(50));
+        org.mockito.Mockito.doThrow(new org.springframework.amqp.AmqpConnectException(new java.net.ConnectException("down")))
+                .when(rabbitTemplate).convertAndSend(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(Object.class));
+        worker.publishPendingEvents();
+        org.mockito.Mockito.verify(outboxEventRepository, org.mockito.Mockito.times(1)).findTop50ByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING);
+        org.assertj.core.api.Assertions.assertThat(first.get(0).getRetryCount()).isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThat(first.get(1).getStatus()).isEqualTo(OutboxStatus.PENDING);
     }
 }
