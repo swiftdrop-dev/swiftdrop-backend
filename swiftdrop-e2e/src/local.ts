@@ -96,3 +96,19 @@ export async function redeliverToQueue(queue: string, payload: unknown) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok || body.routed !== true) throw new Error(`redelivery to ${queue} not routed (HTTP ${res.status})`);
 }
+
+/** Docker health of one local container ('healthy', 'starting', 'unhealthy', or the state when it has no check). */
+export function health(name: string): string {
+  if (!LOCAL) throw new Error('health() is only available against the local stack');
+  return docker(['inspect', '-f', '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}', name]);
+}
+
+/** Waits until the container reports healthy (JVM services take a while to start). */
+export async function waitHealthy(name: string, timeoutMs = 240_000) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (health(name) === 'healthy') return;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  throw new Error(`${name} not healthy after ${timeoutMs / 1000}s (${health(name)})`);
+}
