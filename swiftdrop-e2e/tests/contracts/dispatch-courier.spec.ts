@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { call, data, show } from '../../src/api';
 import { newUser, seed, type Actor } from '../../src/actors';
 import { book, booking, freeRemoteArea, inUnassignedQueue, jobFor, readyCourier, until, type Parcel } from '../../src/lifecycle';
-import { RUN_ID } from '../../src/env';
+import { RECIPIENT_EMAIL, RUN_ID } from '../../src/env';
 import { LOCAL, queues, sql } from '../../src/local';
 
 test.describe.configure({ mode: 'serial' });
@@ -161,7 +161,7 @@ test('D13: without a pin, only couriers inside the dispatch zone are listed, lab
 test('D13: a half or out-of-country pin is refused with a clear 400; nothing is booked', async () => {
   for (const [over, field] of [[{ pickupLatitude: 6.9 }, 'pickup'], [{ pickupLatitude: 51.5072, pickupLongitude: -0.1276 }, 'pickup'],
     [{ deliveryLatitude: 13.0827, deliveryLongitude: 80.2707 }, 'delivery']] as const) {
-    const r = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body: booking('bad-pin', { recipientEmail: customer.email, ...over }) });
+    const r = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body: booking('bad-pin', { recipientEmail: RECIPIENT_EMAIL ?? customer.email, ...over }) });
     expect(r.status, show(r)).toBe(400);
     expect(String(r.body?.message)).toContain(`${field}Latitude and ${field}Longitude must be given together and lie in Sri Lanka`);
   }

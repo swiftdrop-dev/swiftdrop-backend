@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { call, data, show } from '../../src/api';
 import { newUser, seed } from '../../src/actors';
-import { RUN_ID, tag } from '../../src/env';
+import { RECIPIENT_EMAIL, RUN_ID, tag } from '../../src/env';
 import { Journey } from '../../src/journey';
 import { book, freeRemoteArea, jobFor, readyCourier, until } from '../../src/lifecycle';
 import { courierAccept, dispatcherOpenMatch, rolePage, shot, uiLogin } from '../../src/ui';
@@ -34,7 +34,7 @@ test('D13: pickup pin in the booking form → nearest courier offered; unpinned 
       await expect(p.getByText(`Pinned at ${area.lat.toFixed(5)}, ${area.lng.toFixed(5)}`).first()).toBeVisible({ timeout: 10_000 });
       await p.locator('#recipientName').fill(tag('recipient-ui-d13'));
       await p.locator('#recipientPhone').fill('0779876543');
-      await p.locator('#recipientEmail').fill(customerApi.email);
+      await p.locator('#recipientEmail').fill(RECIPIENT_EMAIL ?? customerApi.email);
       await p.locator('#deliveryStreet').fill('12 Temple Rd');
       await p.locator('#deliveryCity').fill('Kandy');
       await p.locator('#deliveryDistrict').selectOption('Kandy');

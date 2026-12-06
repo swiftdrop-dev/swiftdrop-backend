@@ -19,3 +19,10 @@ export const tagEmail = (name: string) => `${tag(name)}@e2e.swiftdrop.test`;
 
 /** Redacts a JWT for logs: first 10 characters plus an ellipsis. */
 export const redact = (token?: string | null) => (token ? `${token.slice(0, 10)}…` : '<none>');
+
+/**
+ * E2E_RECIPIENT_EMAIL: on AWS, while SES is in the sandbox, every parcel's recipient must be a verified address.
+ * When set, every valid recipient email the suite books with is this address (validation tests keep theirs).
+ */
+export const RECIPIENT_EMAIL = process.env.E2E_RECIPIENT_EMAIL?.trim() || undefined;
+export const recipientEmail = (label: string) => RECIPIENT_EMAIL ?? tagEmail(label);
