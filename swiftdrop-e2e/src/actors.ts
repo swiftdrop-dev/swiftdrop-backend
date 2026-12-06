@@ -13,8 +13,13 @@ export async function login(email: string, password: string, name: string): Prom
   return { name, role: String(r.body.role).toLowerCase() as Role, token: r.body.token, id: r.body.id, email };
 }
 
-/** The dev-profile seed user for a role (local stack only). */
-export const seed = (role: Role) => login(`${role}@demo.com`, PASSWORD, `seed-${role}`);
+/**
+ * The existing account the suite signs in as for a role: the dev-profile seed users locally (`<role>@demo.com`).
+ * Elsewhere set E2E_SEED_EMAIL to a pattern with `{role}` (e.g. `qa.{role}@swiftdrop.test`) and E2E_SEED_PASSWORD;
+ * each account must exist, be active and have that role.
+ */
+const SEED_EMAIL = process.env.E2E_SEED_EMAIL ?? '{role}@demo.com';
+export const seed = (role: Role) => login(SEED_EMAIL.replaceAll('{role}', role), PASSWORD, `seed-${role}`);
 
 /** Registers a new tagged user; courier and dispatcher accounts are activated by the admin. */
 export async function newUser(role: Role, label: string, admin?: Actor): Promise<Actor> {

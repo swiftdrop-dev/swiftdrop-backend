@@ -136,3 +136,149 @@ credential on that endpoint in every environment (it already does locally).
   - Users are asked to sign in again after 7 days.
   - If auth-service is down for more than 5 minutes, signed-in requests get 503 instead of being let through unchecked.
 
+
+## 8. Hand-off to the AWS deployment (after backend #50 and frontend #31 merge)
+
+Compared against `swiftdrop-infrastructure` main (`6101098`) and the deployment log. The database there is RDS
+PostgreSQL (`database_mode = rds`); the steps are the same on Aurora. Merging to main does not deploy: both repos'
+`deploy.yml` run only when `AWS_DEPLOY_ROLE_ARN` is set, and no repository variables exist yet.
+
+### 8.1 Migrations to apply (deployment Phase 3), before the new images
+
+Flyway does not run at start-up (`SWIFTDROP_DB_MIGRATE=false` in the chart), and Hibernate validation stops a service
+whose migration is missing (deployment log row 21). AWS should currently be at main's versions; apply these on top:
+
+| Database | Role | On main | New, in order |
+|---|---|---|---|
+| `auth_db` | auth-service | V3 | `V4__users_token_version.sql` (column `token_version`, default 0) |
+| `parcel_db` | parcel-service | V8 | `V9__parcel_contact_emails.sql`, `V10__parcel_pickup_delivery_coordinates.sql` (nullable columns) |
+| `merchantdb` | merchant-service | V4 | `V5__merchant_document_files.sql` (new table), `V6__merchant_order_status_tracking.sql` (nullable columns) |
+| `dispatcherdb` | dispatch-service | V2 | `V3__job_zone_code.sql` (column, backfill, index), `V4__courier_cache_optional_contact.sql` (drops NOT NULL), `V5__seed_dispatch_zones.sql` (four zones, keeps existing rows) |
+
+courier, pricing, tracking and notification have no new migrations. All of them are additive or relax constraints,
+so the running (old) images keep working after they are applied.
+
+Prefer Flyway over hand-applied SQL, so `flyway_schema_history` gets the right checksums. Each service image can
+migrate and exit; its guard refuses a shared database unless told explicitly. One Job per service, built from the
+live Deployment (same secrets, service account and DB role) with the **new** image:
+
+```bash
+svc=parcel-service; img=<registry>/swiftdrop/$svc:<new sha>
+kubectl -n swiftdrop get deploy "$svc" -o json | jq --arg img "$img" --arg n "migrate-$svc" '{
+  apiVersion: "batch/v1", kind: "Job", metadata: {name: $n},
+  spec: {backoffLimit: 0, ttlSecondsAfterFinished: 3600, template: {
+    metadata: {labels: {"app.kubernetes.io/part-of": "swiftdrop"}},   # not the Service selector: no traffic
+    spec: (.spec.template.spec | .restartPolicy = "Never"
+      | .containers |= [.[0] | .image = $img | del(.livenessProbe, .readinessProbe, .startupProbe)
+        | .env += [{name: "SWIFTDROP_DB_MIGRATE", value: "true"}, {name: "SWIFTDROP_MIGRATION_MODE", value: "shared"},
+                   {name: "SWIFTDROP_SHARED_MIGRATION_CONFIRM", value: "yes"}, {name: "SWIFTDROP_MIGRATE_EXIT", value: "true"},
+                   {name: "SPRING_MAIN_WEB_APPLICATION_TYPE", value: "none"}]])}}}' | kubectl apply -f -
+kubectl -n swiftdrop wait --for=condition=complete "job/migrate-$svc" --timeout=10m && kubectl -n swiftdrop logs "job/migrate-$svc" | grep -E "Migrating|Successfully applied|up to date"
+```
+
+Run it for auth-service, parcel-service, merchant-service and dispatch-service. Flyway validates the applied versions
+first: if V8 in `parcel_db` (applied by hand, row 23) has a different checksum, the Job stops before changing anything;
+then fix the recorded checksum with `flyway repair` rather than editing history by hand. Undo per migration is
+`DROP` of what it added plus `DELETE FROM flyway_schema_history WHERE version = '<n>'`; V5 inserts only the four zone
+codes listed in §5.
+
+### 8.2 Environment variables and secrets
+
+| Name | Service | Status | Value on AWS |
+|---|---|---|---|
+| `GATEWAY_SERVICE_TOKEN` | api-gateway, auth-service | **new secret, required** (the gateway does not start without it) | new Secrets Manager secret `swiftdrop/gateway-service-token`, 48 random characters (§8.4) |
+| `PARCEL_OTP_SENDER` | parcel-service | **new, required to deliver** | `ses` (default `none`: OTP requests answer 503, no delivery can complete) |
+| `PARCEL_OTP_MAIL_FROM` | parcel-service | new | `SwiftDrop <no-reply@<SES domain>>`; the domain must be the verified SES identity |
+| `DELIVERY_PHOTO_BUCKET` | parcel-service | existing, now must not be empty | `global.podBucket` (§3); empty silently discards photos (D21) |
+| `JWT_EXPIRATION_MS` | auth-service | default changed 24 h → **1 h** | leave unset (3600000); if set anywhere, set 3600000 |
+| `JWT_MAX_SESSION_MS` | auth-service | new | leave unset (7 days, 604800000) |
+| `GATEWAY_TOKEN_STATE_TTL` / `GATEWAY_TOKEN_STATE_STALE_FOR` | api-gateway | new | leave unset (30s / 5m) |
+| `AUTH_SERVICE_URL` | api-gateway | now also used for the token-state check | already set by `swiftdrop-shared` (`http://auth-service:8081`) |
+| `COURIER_SERVICE_URL` | dispatch-service | now used for every on-duty location fix (§6) | already set by `swiftdrop-shared`; `DISPATCH_SERVICE_TOKEN` already given to both |
+| `PARCEL_OTP_LOCAL_DELIVERY_ENABLED` | parcel-service | **removed** (no longer read) | delete from `shared` |
+| `PARCEL_SMTP_HOST/PORT/USERNAME/PASSWORD/AUTH/STARTTLS` | parcel-service | new, SMTP sender only | not used on AWS (`ses`); leave unset |
+| `AWS_REGION` | parcel-service | now used by the SES client | already in `shared` |
+
+Unchanged but relevant: merchant KYC uploads are up to 6 MB per request; the ALB has no body limit, the gateway passes
+multipart through, and the frontend nginx allows 8 MB.
+
+### 8.3 IAM
+
+- **parcel-service needs `ses:SendEmail`** on the SES domain identity: `terraform/pod-identity.tf`,
+  `local.service_policies["parcel-service"]`, third statement exactly as in §1. Nothing else needs `SendRawEmail`.
+- No change for the new secret: External Secrets already reads `secret:swiftdrop/*` (`pod-identity.tf` line 68).
+- No change for photos: parcel-service already has `s3:*Object` on `pod/*` and `receipts/*` and KMS.
+
+### 8.4 Chart and Terraform changes against infra main
+
+`helm/swiftdrop/values.yaml`:
+
+```yaml
+global:
+  emailDomain: ""            # NEW: the SES identity's domain (var.hosted_zone_name), filled like appHost in ci-values.tf
+
+shared:
+  # PARCEL_OTP_LOCAL_DELIVERY_ENABLED: removed, no longer read
+
+services:
+  api-gateway:
+    secrets:
+      - { env: GEMINI_API_KEY, secret: gemini }
+      - { env: GATEWAY_SERVICE_TOKEN, secret: gateway-service-token }   # NEW
+  auth-service:
+    secrets:
+      - { env: GOOGLE_CLIENT_ID, secret: google-oauth }
+      - { env: GATEWAY_SERVICE_TOKEN, secret: gateway-service-token }   # NEW
+  parcel-service:
+    env:
+      DELIVERY_PHOTO_BUCKET: '{{ required "global.podBucket is required: proof-of-delivery photos are stored there" .Values.global.podBucket }}'   # CHANGED (§3)
+      PARCEL_OTP_SENDER: "ses"                                                  # NEW (§2); leave out without a domain
+      PARCEL_OTP_MAIL_FROM: 'SwiftDrop <no-reply@{{ .Values.global.emailDomain }}>'   # NEW
+```
+
+`terraform/secrets.tf`: add `random_password.gateway_service_token` (length 48, `special = false`) and an
+`app_secrets["gateway-service-token"]` entry with `jsonencode({ GATEWAY_SERVICE_TOKEN = ... })`, the same shape as
+`dispatch-service-token`; list it in the header comment.
+
+`terraform/pod-identity.tf`: the parcel-service `ses:SendEmail` statement (§8.3).
+
+Outside the code: SES production access (the sandbox delivers only to verified addresses, and recipients are customers).
+No change to NetworkPolicies (any SwiftDrop pod may reach auth-service's port; `/internal/**` also needs the
+credential), probes, resources or the ingress.
+
+### 8.5 Release order
+
+1. Apply the infra changes (secret, IAM, values) and SES access.
+2. Run the migrations (§8.1) with the new images.
+3. Roll out auth-service and the frontend first (new claims, `/auth/refresh`, `/internal/users/{id}/token-state`,
+   silent renewal), with every other service.
+4. Then api-gateway. A gateway released before auth-service has the token-state endpoint answers 503 to signed-in users.
+
+Users notice: deactivation or a role change ends sessions within about 30 s; sessions end after 7 days; if
+auth-service is down for more than 5 minutes, signed-in requests get 503.
+
+### 8.6 Running the E2E suite against AWS
+
+```bash
+cd swiftdrop-e2e
+E2E_TARGET=aws \
+BASE_URL=https://app.<domain> \
+E2E_SEED_EMAIL='qa.{role}@swiftdrop.test' E2E_SEED_PASSWORD='<from the team password store>' \
+E2E_WORKERS=2 \
+./run-e2e.sh -- --project=smoke --project=access --project=contracts --project=journeys --project=ui
+```
+
+- `BASE_URL` is the app origin; the API goes through it. Set `API_URL` only if the API has its own origin.
+- Database, queue and container checks skip themselves because the target is not localhost (`E2E_LOCAL_CHECKS`).
+- **Accounts:** the suite signs in as `qa.<role>@swiftdrop.test` for customer, merchant, courier, dispatcher and admin.
+  Each must exist, be active and hold that role (the QA accounts in deployment log row 27 were registered as customers;
+  promote them, and add `qa.customer`). Everything else it creates is tagged `e2e-<run id>-` with
+  `@e2e.swiftdrop.test` emails, so it can be found later; cleanup needs approval.
+- **Not run with `E2E_TARGET=aws`** (`playwright.config.ts`, `AWS_UNSAFE`): 91 of 113 tests in 18 of 29 files remain.
+  - All disruptive tests: they stop containers or write to the outbox directly.
+  - Read the delivery code from the Mailpit test inbox (on AWS it goes out through SES to addresses that do not exist):
+    journeys j1 and j4, contracts `parcel-courier-actions`, UI j1.
+  - Need the local webhook receiver, which AWS cannot reach: journeys j2, j3 and j5, UI j2.
+- **Real couriers:** the D13 tests put test couriers on duty near Colombo and book pinned parcels. Auto-dispatch offers a
+  pinned job to the nearest on-duty courier, which could be a real one. Run when no real courier is on duty, or skip
+  `--grep-invert D13`.

@@ -1,8 +1,24 @@
 import { defineConfig, devices } from '@playwright/test';
 import { BASE_URL, RUN_ID } from './src/env';
 
+/**
+ * E2E_TARGET=aws: tests that need what only the local stack has are not run.
+ *  - disruptive: stop containers or write to the outbox directly;
+ *  - the delivery OTP is read from the Mailpit test inbox (on AWS it goes out through SES);
+ *  - merchant webhooks go to a receiver on this machine (host.docker.internal), which AWS cannot reach.
+ * Database, queue and container checks inside other tests already skip themselves away from localhost.
+ */
+const AWS_UNSAFE = [
+  /disruptive\//,
+  /journeys\/j1-customer\.spec\.ts/, /journeys\/j4-dispatch-edges\.spec\.ts/, /contracts\/parcel-courier-actions\.spec\.ts/,
+  /ui\/ui-j1-customer\.spec\.ts/, // OTP from Mailpit
+  /journeys\/j2-merchant\.spec\.ts/, /journeys\/j3-failure\.spec\.ts/, /journeys\/j5-webhook-resilience\.spec\.ts/,
+  /ui\/ui-j2-merchant\.spec\.ts/, // webhook receiver (j2 and ui-j2 also read the OTP)
+];
+
 export default defineConfig({
   testDir: './tests',
+  testIgnore: process.env.E2E_TARGET === 'aws' ? AWS_UNSAFE : undefined,
   outputDir: `artifacts/${RUN_ID}/test-output`,
   // Redacts secrets in every trace written by this run (see scripts/redact-trace.py).
   globalTeardown: './src/teardown.ts',
