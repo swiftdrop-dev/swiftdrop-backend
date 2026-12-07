@@ -82,7 +82,6 @@ test.describe('reporting-service', () => {
   });
 
   test('D18: status-distribution buckets add up to the total', async () => {
-    test.fail(true, 'D18 (P3): assigned parcels are counted in both "In Transit" (parcel-service) and "Assigned" (dispatch)');
     const admin = await seed('admin'), dispatcher = await seed('dispatcher');
     // The double count needs a parcel that is assigned right now; on an empty database (CI) there may be none, so
     // make one instead of relying on what earlier runs left behind.
