@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { newUser, seed, type Actor } from '../../src/actors';
+import { newUser, seed, type Actor, seedPassword } from '../../src/actors';
 import { approvedMerchant } from '../../src/fixtures';
 import { readyCourier } from '../../src/lifecycle';
 import { rolePage, settle, shot, uiLogin, visibleMockMarkers } from '../../src/ui';
@@ -21,7 +21,7 @@ for (const role of Object.keys(LINKS)) {
     test.setTimeout(240_000);
     const admin = await seed('admin');
     let who: Actor;
-    if (role === 'admin') who = { ...admin, password: undefined };
+    if (role === 'admin') who = { ...admin, password: seedPassword('admin') }; // its own seed password when set
     else if (role === 'merchant') who = (await approvedMerchant('ui-portal', admin)).merchant;
     else { who = await newUser(role as any, 'ui-portal', admin); if (role === 'courier') await readyCourier(who); }
     const rp = await rolePage(browser, `portal-${role}`);
