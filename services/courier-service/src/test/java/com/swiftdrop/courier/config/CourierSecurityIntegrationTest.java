@@ -150,6 +150,10 @@ class CourierSecurityIntegrationTest {
                 .andExpect(jsonPath("$[0].phone").doesNotExist());
         mockMvc.perform(get("/api/v1/couriers/cou_001").header("Authorization", "Bearer " + validToken("admin")))
                 .andExpect(status().isOk());
+        // D42: the field is left out of the JSON when absent (not "phone": null).
+        String body = mockMvc.perform(get("/api/v1/couriers").header("Authorization", "Bearer " + validToken("dispatcher")))
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(body).doesNotContain("\"phone\"");
         mockMvc.perform(get("/api/v1/couriers/cou_001")
                         .header(DispatchServiceAuthenticationFilter.HEADER, "test-dispatch-service-credential")
                         .header("X-User-Roles", "ROLE_ADMIN"))
