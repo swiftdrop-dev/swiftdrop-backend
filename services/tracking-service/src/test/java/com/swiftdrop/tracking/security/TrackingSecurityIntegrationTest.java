@@ -88,11 +88,12 @@ class TrackingSecurityIntegrationTest {
     @DisplayName("Direct access: Customer JWT accessing another parcel is rejected with 403")
     void customerJwtDeniedOnOtherParcelReturns403() throws Exception {
         String customerId = UUID.randomUUID().toString();
-        when(trackingQueryService.getCustomerTracking(eq("TRK-001"), eq(customerId), eq("ROLE_CUSTOMER")))
+        String token = validToken("customer", customerId);
+        when(trackingQueryService.getCustomerTracking(eq("TRK-001"), eq(customerId), eq("ROLE_CUSTOMER"), eq("Bearer " + token)))
                 .thenThrow(new AccessDeniedException("Access denied: You do not have permission to view detailed tracking for this parcel"));
 
         mockMvc.perform(get("/api/v1/tracking/TRK-001")
-                        .header("Authorization", "Bearer " + validToken("customer", customerId)))
+                        .header("Authorization", "Bearer " + token))
                 .andExpect(status().isForbidden());
     }
 
@@ -108,11 +109,12 @@ class TrackingSecurityIntegrationTest {
     @DisplayName("Direct access: Forged X-User-Roles: ROLE_ADMIN with Customer token cannot elevate to admin (403)")
     void forgedHeaderWithCustomerTokenReturns403() throws Exception {
         String customerId = UUID.randomUUID().toString();
-        when(trackingQueryService.getCustomerTracking(eq("TRK-001"), eq(customerId), eq("ROLE_CUSTOMER")))
+        String token = validToken("customer", customerId);
+        when(trackingQueryService.getCustomerTracking(eq("TRK-001"), eq(customerId), eq("ROLE_CUSTOMER"), eq("Bearer " + token)))
                 .thenThrow(new AccessDeniedException("Access denied: You do not have permission to view detailed tracking for this parcel"));
 
         mockMvc.perform(get("/api/v1/tracking/TRK-001")
-                        .header("Authorization", "Bearer " + validToken("customer", customerId))
+                        .header("Authorization", "Bearer " + token)
                         .header("X-User-Roles", "ROLE_ADMIN"))
                 .andExpect(status().isForbidden());
     }
@@ -121,14 +123,15 @@ class TrackingSecurityIntegrationTest {
     @DisplayName("Direct access: Valid Admin JWT succeeds on detailed tracking (200 OK)")
     void validAdminJwtSucceeds() throws Exception {
         String adminId = UUID.randomUUID().toString();
+        String token = validToken("admin", adminId);
         CustomerTrackingResponse response = new CustomerTrackingResponse(
                 "TRK-001", "prc_001", "delivered", Instant.now(), List.of()
         );
-        when(trackingQueryService.getCustomerTracking(eq("TRK-001"), eq(adminId), eq("ROLE_ADMIN")))
+        when(trackingQueryService.getCustomerTracking(eq("TRK-001"), eq(adminId), eq("ROLE_ADMIN"), eq("Bearer " + token)))
                 .thenReturn(response);
 
         mockMvc.perform(get("/api/v1/tracking/TRK-001")
-                        .header("Authorization", "Bearer " + validToken("admin", adminId)))
+                        .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.trackingNumber").value("TRK-001"));
     }

@@ -71,7 +71,7 @@ class TrackingControllerTest {
                 )
         );
 
-        when(trackingQueryService.getCustomerTracking(trackingNumber, "user-123", "CUSTOMER")).thenReturn(response);
+        when(trackingQueryService.getCustomerTracking(trackingNumber, "user-123", "CUSTOMER", null)).thenReturn(response);
 
         mockMvc.perform(get("/api/v1/tracking/" + trackingNumber)
                         .header("X-User-Id", "user-123")
@@ -85,7 +85,7 @@ class TrackingControllerTest {
     @Test
     void getCustomerTracking_Returns401WhenIdentityMissing() throws Exception {
         String trackingNumber = "SWF-12345";
-        when(trackingQueryService.getCustomerTracking(trackingNumber, null, null))
+        when(trackingQueryService.getCustomerTracking(trackingNumber, null, null, null))
                 .thenThrow(new UnauthorizedException("Authentication required"));
 
         mockMvc.perform(get("/api/v1/tracking/" + trackingNumber))
@@ -95,7 +95,7 @@ class TrackingControllerTest {
     @Test
     void getCustomerTracking_Returns403WhenNonOwnerAttemptsAccess() throws Exception {
         String trackingNumber = "SWF-12345";
-        when(trackingQueryService.getCustomerTracking(trackingNumber, "attacker", "CUSTOMER"))
+        when(trackingQueryService.getCustomerTracking(trackingNumber, "attacker", "CUSTOMER", null))
                 .thenThrow(new AccessDeniedException("Access denied"));
 
         mockMvc.perform(get("/api/v1/tracking/" + trackingNumber)
