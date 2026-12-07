@@ -273,7 +273,6 @@ test('courier /me and availability: couriers only; idle location is not stored',
   expect(loc.status).toBe(202);
   expect(loc.body).toEqual({ stored: false, sharedWithParcels: 0 });
 });
-  const cols = sql('dispatcherdb', "select column_name from information_schema.columns where table_name='courier_status_cache'").map((r) => r[0]);
 
 test('every pricing zone a booking can carry has an active dispatch zone, seeded by migration (no manual step)', async () => {
   // The four codes the booking form and merchant orders map Sri Lanka's 25 districts to (pricing-service V1).
