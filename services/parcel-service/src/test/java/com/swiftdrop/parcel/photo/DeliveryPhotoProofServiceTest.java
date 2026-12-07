@@ -111,6 +111,33 @@ class DeliveryPhotoProofServiceTest {
         verify(storage, never()).deleteByAssetId(any());
     }
 
+    @Test
+    void localStorageUploadAndRetrieve_resolvesActualImageBytes(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) {
+        com.swiftdrop.parcel.storage.LocalDeliveryPhotoStorage localStorage =
+                new com.swiftdrop.parcel.storage.LocalDeliveryPhotoStorage(tempDir);
+        DeliveryPhotoProofService localService = new DeliveryPhotoProofService(
+                parcels, assignments, proofs, new DeliveryPhotoValidator(), localStorage,
+                java.time.Clock.fixed(java.time.Instant.parse("2026-12-04T12:00:00Z"), java.time.ZoneOffset.UTC));
+
+        java.util.concurrent.atomic.AtomicReference<ParcelDeliveryPhotoProof> persisted = new java.util.concurrent.atomic.AtomicReference<>();
+        when(proofs.saveAndFlush(any(ParcelDeliveryPhotoProof.class))).thenAnswer(inv -> {
+            ParcelDeliveryPhotoProof p = inv.getArgument(0);
+            persisted.set(p);
+            return p;
+        });
+
+        DeliveryPhotoProofReceipt receipt = localService.upload("prc_001", 77L, "cou_001", "image/png", png);
+        org.junit.jupiter.api.Assertions.assertNotNull(persisted.get());
+        when(proofs.findByIdAndParcelId(receipt.proofId(), "prc_001"))
+                .thenReturn(Optional.of(persisted.get()));
+
+        DeliveryPhotoProofService.RetrievedDeliveryPhoto retrieved =
+                localService.retrieve("prc_001", receipt.proofId());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(png, retrieved.bytes());
+        assertEquals("image/png", retrieved.contentType());
+        assertEquals("png", retrieved.format());
+    }
+
     private static byte[] image() {
         try {
             BufferedImage image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);

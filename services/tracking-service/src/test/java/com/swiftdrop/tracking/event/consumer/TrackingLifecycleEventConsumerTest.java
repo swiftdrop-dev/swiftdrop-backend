@@ -146,4 +146,25 @@ class TrackingLifecycleEventConsumerTest {
         assertThat(saved.getCourierId()).isEqualTo("5");
         assertThat(saved.getStatus()).isEqualTo("assigned");
     }
+
+    @Test
+    void handleEvent_MapsAssignedPendingAcceptanceToPending_NotAssignedTooEarly() throws Exception {
+        Map<String, Object> payload = Map.of(
+                "eventId", "evt-offer-1",
+                "eventType", "DISPATCH_OFFERED",
+                "parcelId", "prc-offer-1",
+                "trackingNumber", "TRK-OFFER-1",
+                "status", "ASSIGNED_PENDING_ACCEPTANCE",
+                "occurredAt", "2026-11-22T15:05:00Z"
+        );
+
+        when(repository.existsByEventId("evt-offer-1")).thenReturn(false);
+
+        consumer.handleDeliveryLifecycleEvent(objectMapper.writeValueAsString(payload));
+
+        ArgumentCaptor<TrackingEvent> captor = ArgumentCaptor.forClass(TrackingEvent.class);
+        verify(repository).save(captor.capture());
+
+        assertThat(captor.getValue().getStatus()).isEqualTo("pending");
+    }
 }

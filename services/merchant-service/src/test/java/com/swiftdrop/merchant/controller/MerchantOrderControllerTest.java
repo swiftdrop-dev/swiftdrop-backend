@@ -108,7 +108,7 @@ class MerchantOrderControllerTest {
         request.setSize("MD");
         request.setPaymentMethod("COD");
 
-        when(merchantOrderService.resolveMerchant(eq("sk_live_valid123"), any(), any()))
+        when(merchantOrderService.resolveMerchant(eq("sk_live_valid123"), any(), any(), eq("orders:write"), eq("parcels:create")))
                 .thenReturn(approvedMerchant);
         when(merchantOrderService.createOrder(eq(approvedMerchant), any(MerchantOrderCreateRequest.class), any()))
                 .thenReturn(sampleOrderResponse);
@@ -131,7 +131,7 @@ class MerchantOrderControllerTest {
         request.setMerchantOrderRef("REF-001");
         request.setWeightKg(new BigDecimal("1.000"));
 
-        when(merchantOrderService.resolveMerchant(eq("sk_live_bad"), any(), any()))
+        when(merchantOrderService.resolveMerchant(eq("sk_live_bad"), any(), any(), eq("orders:write"), eq("parcels:create")))
                 .thenThrow(new UnauthenticatedException("Invalid, expired, or revoked API key"));
 
         mockMvc.perform(post("/api/v1/merchants/orders")
@@ -149,7 +149,7 @@ class MerchantOrderControllerTest {
         request.setMerchantOrderRef("REF-001");
         request.setWeightKg(new BigDecimal("1.000"));
 
-        when(merchantOrderService.resolveMerchant(eq("sk_live_pending"), any(), any()))
+        when(merchantOrderService.resolveMerchant(eq("sk_live_pending"), any(), any(), eq("orders:write"), eq("parcels:create")))
                 .thenThrow(new UnauthorizedException("Merchant account is not active or approved (current status: PENDING)"));
 
         mockMvc.perform(post("/api/v1/merchants/orders")
@@ -174,7 +174,7 @@ class MerchantOrderControllerTest {
                 Collections.emptyList()
         );
 
-        when(merchantOrderService.resolveMerchant(eq("sk_live_valid123"), any(), any()))
+        when(merchantOrderService.resolveMerchant(eq("sk_live_valid123"), any(), any(), eq("orders:write"), eq("parcels:create")))
                 .thenReturn(approvedMerchant);
         when(merchantOrderService.createBulkOrders(eq(approvedMerchant), any(BulkMerchantOrderRequest.class)))
                 .thenReturn(bulkResponse);
@@ -197,7 +197,7 @@ class MerchantOrderControllerTest {
                 1, 0, 20, 1
         );
 
-        when(merchantOrderService.resolveMerchant(eq("sk_live_valid123"), any(), any()))
+        when(merchantOrderService.resolveMerchant(eq("sk_live_valid123"), any(), any(), eq("orders:read"), eq("parcels:read")))
                 .thenReturn(approvedMerchant);
         when(merchantOrderService.listOrders(eq(approvedMerchant), any(), any(), any(), any(), any(), any(Pageable.class)))
                 .thenReturn(pageResponse);
@@ -213,7 +213,7 @@ class MerchantOrderControllerTest {
 
     @Test
     void shouldGetOrderByIdSuccessfully() throws Exception {
-        when(merchantOrderService.resolveMerchant(eq("sk_live_valid123"), any(), any()))
+        when(merchantOrderService.resolveMerchant(eq("sk_live_valid123"), any(), any(), eq("orders:read"), eq("parcels:read")))
                 .thenReturn(approvedMerchant);
         when(merchantOrderService.getOrder(eq(approvedMerchant), eq("REF-001")))
                 .thenReturn(sampleOrderResponse);
@@ -227,7 +227,7 @@ class MerchantOrderControllerTest {
 
     @Test
     void shouldReturn404WhenOrderNotFound() throws Exception {
-        when(merchantOrderService.resolveMerchant(eq("sk_live_valid123"), any(), any()))
+        when(merchantOrderService.resolveMerchant(eq("sk_live_valid123"), any(), any(), eq("orders:read"), eq("parcels:read")))
                 .thenReturn(approvedMerchant);
         when(merchantOrderService.getOrder(eq(approvedMerchant), eq("NON_EXISTENT")))
                 .thenThrow(new ResourceNotFoundException("Order not found with identifier: NON_EXISTENT"));

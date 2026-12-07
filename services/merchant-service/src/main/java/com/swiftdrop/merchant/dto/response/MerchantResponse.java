@@ -1,5 +1,6 @@
 package com.swiftdrop.merchant.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.swiftdrop.merchant.entity.enums.BusinessType;
 import com.swiftdrop.merchant.entity.enums.MerchantStatus;
 import com.swiftdrop.merchant.entity.enums.PricingTier;
@@ -32,6 +33,9 @@ public class MerchantResponse {
     private List<MerchantBankAccountResponse> bankAccounts = new ArrayList<>();
     private List<MerchantDocumentResponse> documents = new ArrayList<>();
     private List<MerchantApiCredentialResponse> apiCredentials = new ArrayList<>();
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private ApiKeyCreatedResponse initialApiKey;
 
     public MerchantResponse() {
     }
@@ -194,5 +198,13 @@ public class MerchantResponse {
 
     public void setApiCredentials(List<MerchantApiCredentialResponse> apiCredentials) {
         this.apiCredentials = apiCredentials;
+    }
+
+    public ApiKeyCreatedResponse getInitialApiKey() {
+        return initialApiKey;
+    }
+
+    public void setInitialApiKey(ApiKeyCreatedResponse initialApiKey) {
+        this.initialApiKey = initialApiKey;
     }
 }

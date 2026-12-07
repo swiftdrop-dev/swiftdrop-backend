@@ -3,9 +3,12 @@ package com.swiftdrop.parcel.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.parcel.client.PricingServiceClient;
 import com.swiftdrop.parcel.dto.request.CreateParcelBookingRequest;
+import com.swiftdrop.parcel.dto.response.ParcelFeedbackResponse;
 import com.swiftdrop.parcel.entity.OutboxEvent;
 import com.swiftdrop.parcel.entity.Parcel;
 import com.swiftdrop.parcel.event.ParcelBookedApplicationEvent;
+import com.swiftdrop.parcel.exception.ParcelNotFoundException;
+import com.swiftdrop.parcel.exception.ParcelStatusConflictException;
 import com.swiftdrop.parcel.repository.ParcelRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -135,5 +139,114 @@ class ParcelBookingServiceTest {
         // Outbox event must NOT be saved when parcel saving fails
         verifyNoInteractions(outboxEventService);
         verifyNoInteractions(applicationEventPublisher);
+    }
+
+    @Test
+    void bookingPreservesOptionalDeclaredValueAndSpecialInstructions() {
+        CreateParcelBookingRequest request = new CreateParcelBookingRequest(
+                "Nimal Silva",
+                "+94771234567",
+                "100 Galle Road, Colombo 03",
+                "12 Warehouse Road, Colombo 10",
+                "Electronics",
+                new BigDecimal("2.00"),
+                "STANDARD",
+                true,
+                "PREPAID",
+                null,
+                "Kamal Sender",
+                "+94779998888",
+                "ZONE_WP_COLOMBO",
+                "ZONE_CP_KANDY",
+                "STANDARD",
+                new BigDecimal("25000"),
+                "Leave with reception"
+        );
+
+        when(parcelRepository.save(any(Parcel.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Parcel saved = parcelBookingService.bookParcel(request, "cust-101");
+
+        assertEquals("+94779998888", saved.getSenderPhone());
+        assertNotNull(saved.getDescription());
+        assertTrue(saved.getDescription().contains("Electronics"));
+        assertTrue(saved.getDescription().contains("Declared Value: LKR 25000"));
+        assertTrue(saved.getDescription().contains("Instructions: Leave with reception"));
+    }
+
+    @Test
+    void submitFeedback_succeedsForDeliveredParcelOwnedByCustomer() {
+        Parcel delivered = new Parcel("prc-deliv-1", null, "SWF-2026-DELIV1", "delivered",
+                null, "Nimal Silva", "+94771234567", "Colombo");
+        delivered.setSenderId("cust-101");
+
+        when(parcelRepository.findById("prc-deliv-1")).thenReturn(Optional.of(delivered));
+
+        ParcelFeedbackResponse response = parcelBookingService.submitFeedback(
+                "prc-deliv-1", "cust-101", 5, "Fast delivery!");
+
+        assertEquals("prc-deliv-1", response.parcelId());
+        assertEquals("SWF-2026-DELIV1", response.trackingNumber());
+        assertEquals(5, response.rating());
+        assertEquals("Fast delivery!", response.comment());
+        assertNotNull(response.submittedAt());
+
+        ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(outboxEventService).saveEvent(
+                eq("PARCEL"),
+                eq("prc-deliv-1"),
+                eq("CUSTOMER_FEEDBACK_SUBMITTED"),
+                payloadCaptor.capture()
+        );
+        assertTrue(payloadCaptor.getValue().contains("\"rating\":5"));
+        assertTrue(payloadCaptor.getValue().contains("Fast delivery!"));
+    }
+
+    @Test
+    void submitFeedback_rejectsNonOwnerAndNonDeliveredParcel() {
+        Parcel delivered = new Parcel("prc-deliv-2", null, "SWF-2026-DELIV2", "delivered",
+                null, "Nimal Silva", "+94771234567", "Colombo");
+        delivered.setSenderId("cust-owner");
+
+        when(parcelRepository.findById("prc-deliv-2")).thenReturn(Optional.of(delivered));
+
+        assertThrows(ParcelNotFoundException.class,
+                () -> parcelBookingService.submitFeedback("prc-deliv-2", "cust-other", 4, "hi"));
+
+        Parcel inTransit = new Parcel("prc-transit-1", null, "SWF-2026-TR1", "in_transit",
+                null, "Nimal Silva", "+94771234567", "Colombo");
+        inTransit.setSenderId("cust-owner");
+
+        when(parcelRepository.findById("prc-transit-1")).thenReturn(Optional.of(inTransit));
+
+        assertThrows(ParcelStatusConflictException.class,
+                () -> parcelBookingService.submitFeedback("prc-transit-1", "cust-owner", 5, "too early"));
+        verifyNoInteractions(outboxEventService);
+    }
+
+    @Test
+    void getFeedback_returnsPersistedFeedbackForOwner_andRejectsOtherCustomer() {
+        Parcel delivered = new Parcel("prc-fb-1", null, "SWF-2026-FB1", "delivered",
+                null, "Nimal Silva", "+94771234567", "Colombo");
+        delivered.setSenderId("cust-owner");
+
+        String payload = "{\"eventId\":\"evt-1\",\"eventType\":\"CUSTOMER_FEEDBACK_SUBMITTED\","
+                + "\"occurredAt\":\"2026-12-04T12:00:00Z\",\"parcelId\":\"prc-fb-1\","
+                + "\"trackingNumber\":\"SWF-2026-FB1\",\"customerId\":\"cust-owner\","
+                + "\"rating\":5,\"comment\":\"Great courier\"}";
+        OutboxEvent fbEvent = new OutboxEvent("PARCEL", "prc-fb-1", "CUSTOMER_FEEDBACK_SUBMITTED", payload);
+
+        when(parcelRepository.findById("prc-fb-1")).thenReturn(Optional.of(delivered));
+        when(outboxEventService.findEventsForAggregate("prc-fb-1")).thenReturn(java.util.List.of(fbEvent));
+
+        Optional<ParcelFeedbackResponse> found = parcelBookingService.getFeedback("prc-fb-1", "cust-owner", false);
+        assertTrue(found.isPresent());
+        assertEquals(5, found.get().rating());
+        assertEquals("Great courier", found.get().comment());
+        assertEquals("SWF-2026-FB1", found.get().trackingNumber());
+
+        // Another customer must never receive this customer's feedback
+        assertThrows(ParcelNotFoundException.class,
+                () -> parcelBookingService.getFeedback("prc-fb-1", "cust-other", false));
     }
 }

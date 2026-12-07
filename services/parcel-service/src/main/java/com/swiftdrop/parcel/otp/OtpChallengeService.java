@@ -26,6 +26,7 @@ public class OtpChallengeService {
         PreparedOtpDelivery prepared = writer.prepare(parcelId, trustedCourierId);
         try {
             gateway.sendOtp(new OtpDeliveryCommand(prepared.challengeId(), prepared.parcelId(),
+                    prepared.trackingNumber(), prepared.senderId(),
                     prepared.recipientPhone(), prepared.code(), prepared.expiresAt()));
             return prepared.receipt();
         } catch (RuntimeException deliveryFailure) {

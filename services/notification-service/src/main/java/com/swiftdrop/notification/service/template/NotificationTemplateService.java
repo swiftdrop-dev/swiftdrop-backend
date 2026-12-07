@@ -46,6 +46,15 @@ public class NotificationTemplateService {
                     "Delivered Successfully - " + trk,
                     "Your package " + trk + " has been delivered successfully. Thank you for using SwiftDrop!"
             );
+            case DELIVERY_OTP -> {
+                String otpCode = extractMetadata(metadata, "otpCode");
+                yield new NotificationTemplateContent(
+                        "Delivery Verification OTP - " + trk,
+                        "Your delivery verification OTP for package " + trk + " is "
+                                + (otpCode != null && !otpCode.isBlank() ? otpCode : "unavailable")
+                                + ". Share this code with the courier only when receiving your parcel."
+                );
+            }
         };
     }
 

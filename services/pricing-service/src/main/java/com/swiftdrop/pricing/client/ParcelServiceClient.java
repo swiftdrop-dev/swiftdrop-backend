@@ -1,18 +1,25 @@
 package com.swiftdrop.pricing.client;
 
 import com.swiftdrop.pricing.client.dto.ParcelResponseDto;
+import com.swiftdrop.pricing.exception.ResourceNotFoundException;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
-
-import java.math.BigDecimal;
-import java.time.Instant;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Microservice REST Client calling M2's parcel-service to fetch parcel details
- * for generating official PDF receipts.
+ * Microservice REST Client calling parcel-service to fetch real parcel details
+ * for generating official PDF receipts using the caller's authorization context.
  */
 @Component
 @Slf4j
@@ -20,44 +27,49 @@ public class ParcelServiceClient {
 
     private final RestClient restClient;
 
+    @Autowired
     public ParcelServiceClient(@Value("${services.parcel.url:http://localhost:8082}") String parcelServiceUrl) {
-        this.restClient = RestClient.builder()
-                .baseUrl(parcelServiceUrl)
-                .build();
+        this(RestClient.builder().baseUrl(parcelServiceUrl).build());
+    }
+
+    public ParcelServiceClient(RestClient restClient) {
+        this.restClient = restClient;
     }
 
     public ParcelResponseDto getParcelByTrackingNumber(String trackingNumber) {
+        return getParcelByTrackingNumber(trackingNumber, resolveCurrentAuthorizationHeader());
+    }
+
+    public ParcelResponseDto getParcelByTrackingNumber(String trackingNumber, String authorizationHeader) {
+        String effectiveAuth = (authorizationHeader != null && !authorizationHeader.isBlank())
+                ? authorizationHeader
+                : resolveCurrentAuthorizationHeader();
+
         try {
             log.info("Calling parcel-service for tracking number: {}", trackingNumber);
-            return restClient.get()
+            RestClient.RequestHeadersSpec<?> request = restClient.get()
                     .uri("/api/v1/parcels/{trackingNumber}", trackingNumber)
-                    .accept(MediaType.APPLICATION_JSON)
-                    .retrieve()
-                    .body(ParcelResponseDto.class);
-        } catch (Exception ex) {
-            log.warn("parcel-service unavailable ({}), falling back to sample parcel for demo/testing: {}", 
-                    ex.getMessage(), trackingNumber);
-            
-            return ParcelResponseDto.builder()
-                    .id("101")
-                    .trackingNumber(trackingNumber != null ? trackingNumber : "SWD-98234-LK")
-                    .senderId("cust_default")
-                    .senderName("Kamal Silva (Colombo Store)")
-                    .senderPhone("+94 77 123 4567")
-                    .senderAddress("45 Galle Road, Colombo 03")
-                    .recipientName("Nimal Perera")
-                    .recipientPhone("+94 71 987 6543")
-                    .recipientAddress("12 Peradeniya Road, Kandy")
-                    .originZone("Western Province (Colombo)")
-                    .destinationZone("Central Province (Kandy)")
-                    .weightKg(new BigDecimal("2.00"))
-                    .deliveryType("STANDARD")
-                    .finalFee(new BigDecimal("660.00"))
-                    .status("DELIVERED")
-                    .paymentStatus("PAID")
-                    .createdAt(Instant.now().minusSeconds(86400 * 2))
-                    .deliveredAt(Instant.now())
-                    .build();
+                    .accept(MediaType.APPLICATION_JSON);
+            if (effectiveAuth != null && !effectiveAuth.isBlank()) {
+                request = request.header(HttpHeaders.AUTHORIZATION, effectiveAuth);
+            }
+            return request.retrieve().body(ParcelResponseDto.class);
+        } catch (HttpClientErrorException.NotFound ex) {
+            throw new ResourceNotFoundException("Parcel not found: " + trackingNumber);
+        } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.Forbidden ex) {
+            log.warn("parcel-service rejected authorization ({}) for tracking number {}", ex.getStatusCode(), trackingNumber);
+            throw new ResponseStatusException(ex.getStatusCode(), "Not authorized to retrieve parcel details for receipt");
+        } catch (RestClientException ex) {
+            log.error("Failed to retrieve parcel {} from parcel-service: {}", trackingNumber, ex.getMessage());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Unable to retrieve parcel details from parcel-service");
         }
+    }
+
+    private String resolveCurrentAuthorizationHeader() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            HttpServletRequest request = attrs.getRequest();
+            return request.getHeader(HttpHeaders.AUTHORIZATION);
+        }
+        return null;
     }
 }

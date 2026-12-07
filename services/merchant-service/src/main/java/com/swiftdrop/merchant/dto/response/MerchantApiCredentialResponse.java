@@ -13,6 +13,7 @@ public class MerchantApiCredentialResponse {
     private Boolean isActive;
     private Instant expiresAt;
     private Instant lastUsedAt;
+    private Instant revokedAt;
     private Instant createdAt;
 
     public MerchantApiCredentialResponse() {
@@ -80,6 +81,14 @@ public class MerchantApiCredentialResponse {
 
     public void setLastUsedAt(Instant lastUsedAt) {
         this.lastUsedAt = lastUsedAt;
+    }
+
+    public Instant getRevokedAt() {
+        return revokedAt;
+    }
+
+    public void setRevokedAt(Instant revokedAt) {
+        this.revokedAt = revokedAt;
     }
 
     public Instant getCreatedAt() {

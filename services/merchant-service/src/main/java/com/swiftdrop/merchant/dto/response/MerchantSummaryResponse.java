@@ -17,6 +17,10 @@ public class MerchantSummaryResponse {
     private BusinessType businessType;
     private MerchantStatus status;
     private PricingTier pricingTier;
+    private String primaryContactName;
+    private String primaryContactEmail;
+    private String primaryContactPhone;
+    private long orderCount;
     private Instant createdAt;
 
     public MerchantSummaryResponse() {
@@ -84,6 +88,38 @@ public class MerchantSummaryResponse {
 
     public void setPricingTier(PricingTier pricingTier) {
         this.pricingTier = pricingTier;
+    }
+
+    public String getPrimaryContactName() {
+        return primaryContactName;
+    }
+
+    public void setPrimaryContactName(String primaryContactName) {
+        this.primaryContactName = primaryContactName;
+    }
+
+    public String getPrimaryContactEmail() {
+        return primaryContactEmail;
+    }
+
+    public void setPrimaryContactEmail(String primaryContactEmail) {
+        this.primaryContactEmail = primaryContactEmail;
+    }
+
+    public String getPrimaryContactPhone() {
+        return primaryContactPhone;
+    }
+
+    public void setPrimaryContactPhone(String primaryContactPhone) {
+        this.primaryContactPhone = primaryContactPhone;
+    }
+
+    public long getOrderCount() {
+        return orderCount;
+    }
+
+    public void setOrderCount(long orderCount) {
+        this.orderCount = orderCount;
     }
 
     public Instant getCreatedAt() {

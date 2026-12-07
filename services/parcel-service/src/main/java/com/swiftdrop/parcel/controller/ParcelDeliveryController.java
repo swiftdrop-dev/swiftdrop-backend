@@ -165,6 +165,28 @@ public class ParcelDeliveryController {
                 receipt.proofId(), receipt.format(), receipt.byteSize(), receipt.uploadedAt()));
     }
 
+    @GetMapping("/{id}/delivery-photo/{proofId}")
+    public ResponseEntity<byte[]> getDeliveryPhoto(
+            @PathVariable String id,
+            @PathVariable java.util.UUID proofId) {
+        UserPrincipal principal = CurrentUser.require();
+        Parcel parcel = parcelRepository.findById(id)
+                .orElseThrow(() -> new com.swiftdrop.parcel.exception.ParcelNotFoundException(id));
+
+        String callerId = principal.getId().toString();
+        boolean authorized = CurrentUser.canReadAnyParcel(principal)
+                || (parcel.getSenderId() != null && parcel.getSenderId().equalsIgnoreCase(callerId))
+                || (parcel.getCourierId() != null && parcel.getCourierId().equalsIgnoreCase(callerId));
+        if (!authorized) {
+            throw new com.swiftdrop.parcel.exception.ParcelNotFoundException(id);
+        }
+
+        DeliveryPhotoProofService.RetrievedDeliveryPhoto photo = photoProofService.retrieve(parcel.getId(), proofId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(photo.contentType()))
+                .body(photo.bytes());
+    }
+
     @PostMapping("/{id}/complete")
     public ResponseEntity<DeliveryCompletionResponse> completeDelivery(
             @PathVariable String id,

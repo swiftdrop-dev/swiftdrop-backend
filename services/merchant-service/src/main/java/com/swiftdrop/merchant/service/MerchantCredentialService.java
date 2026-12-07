@@ -5,6 +5,7 @@ import com.swiftdrop.merchant.dto.response.ApiKeyCreatedResponse;
 import com.swiftdrop.merchant.dto.response.MerchantApiCredentialResponse;
 import com.swiftdrop.merchant.entity.Merchant;
 import com.swiftdrop.merchant.entity.MerchantApiCredential;
+import com.swiftdrop.merchant.exception.InvalidStateTransitionException;
 import com.swiftdrop.merchant.exception.ResourceNotFoundException;
 import com.swiftdrop.merchant.mapper.MerchantMapper;
 import com.swiftdrop.merchant.repository.MerchantApiCredentialRepository;
@@ -67,26 +68,31 @@ public class MerchantCredentialService {
         credential.setKeyPrefix(keyPrefix);
         credential.setKeyHash(keyHash);
         credential.setEnvironment(env);
-        credential.setLabel(request.getLabel() != null ? request.getLabel() : "Default API Key");
-        credential.setScopes(request.getScopes() != null ? request.getScopes() : "parcels:create,parcels:read,tracking:read");
+        credential.setLabel(request.getLabel() != null && !request.getLabel().isBlank() ? request.getLabel().trim() : "Default API Key");
+        credential.setScopes(request.getScopes() != null && !request.getScopes().isBlank() ? request.getScopes().trim() : "parcels:create,parcels:read,tracking:read");
         credential.setIsActive(true);
 
-        if (request.getExpiresInDays() != null && request.getExpiresInDays() > 0) {
+        if (request.getExpiresAt() != null) {
+            if (!request.getExpiresAt().isAfter(Instant.now())) {
+                throw new IllegalArgumentException("Expiration timestamp must be in the future");
+            }
+            credential.setExpiresAt(request.getExpiresAt());
+        } else if (request.getExpiresInDays() != null && request.getExpiresInDays() > 0) {
             credential.setExpiresAt(Instant.now().plus(request.getExpiresInDays(), ChronoUnit.DAYS));
         }
 
-        credentialRepository.save(credential);
+        MerchantApiCredential saved = credentialRepository.save(credential);
         log.info("Generated new API key [id={}, prefix={}, env={}] for merchant {}",
-                credential.getId(), keyPrefix, env, merchantId);
+                saved.getId(), keyPrefix, env, merchantId);
 
         return new ApiKeyCreatedResponse(
-                credential.getId(),
+                saved.getId(),
                 rawApiKey,
                 keyPrefix,
                 env,
-                credential.getLabel(),
-                credential.getScopes(),
-                credential.getExpiresAt()
+                saved.getLabel(),
+                saved.getScopes(),
+                saved.getExpiresAt()
         );
     }
 
@@ -113,6 +119,67 @@ public class MerchantCredentialService {
         credentialRepository.save(credential);
 
         log.info("Revoked API key [id={}, prefix={}] for merchant {}", credentialId, credential.getKeyPrefix(), merchantId);
+    }
+
+    @Transactional
+    public ApiKeyCreatedResponse rotateCredential(UUID merchantId, UUID credentialId, UUID rotatedBy, Instant requestedExpiresAt) {
+        MerchantApiCredential existing = credentialRepository.findById(credentialId)
+                .orElseThrow(() -> new ResourceNotFoundException("Credential not found: " + credentialId));
+
+        if (!existing.getMerchant().getId().equals(merchantId)) {
+            throw new ResourceNotFoundException("Credential does not belong to merchant: " + merchantId);
+        }
+
+        if (!Boolean.TRUE.equals(existing.getIsActive()) || existing.getRevokedAt() != null) {
+            throw new InvalidStateTransitionException("Cannot rotate a revoked or inactive API credential: " + credentialId);
+        }
+
+        Instant now = Instant.now();
+        Instant nextExpiry = requestedExpiresAt != null ? requestedExpiresAt : now.plus(90, ChronoUnit.DAYS);
+        if (!nextExpiry.isAfter(now)) {
+            throw new IllegalArgumentException("Expiration timestamp must be in the future");
+        }
+
+        String env = "SANDBOX".equalsIgnoreCase(existing.getEnvironment()) ? "SANDBOX" : "PRODUCTION";
+        String envPrefix = "SANDBOX".equals(env) ? "sk_test_" : "sk_live_";
+
+        byte[] randomBytes = new byte[24];
+        SECURE_RANDOM.nextBytes(randomBytes);
+        String randomPart = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
+        String rawApiKey = envPrefix + randomPart;
+        String keyPrefix = rawApiKey.substring(0, Math.min(16, rawApiKey.length()));
+        String keyHash = hashKey(rawApiKey);
+
+        MerchantApiCredential replacement = new MerchantApiCredential();
+        replacement.setMerchant(existing.getMerchant());
+        replacement.setKeyPrefix(keyPrefix);
+        replacement.setKeyHash(keyHash);
+        replacement.setEnvironment(env);
+        replacement.setLabel(existing.getLabel());
+        replacement.setScopes(existing.getScopes());
+        replacement.setIsActive(true);
+        replacement.setExpiresAt(nextExpiry);
+
+        MerchantApiCredential savedReplacement = credentialRepository.save(replacement);
+
+        existing.setIsActive(false);
+        existing.setRevokedAt(now);
+        existing.setRevokedBy(rotatedBy);
+        existing.setRevocationReason("Rotated to replacement key " + keyPrefix);
+        credentialRepository.save(existing);
+
+        log.info("Atomically rotated API key [oldId={}, newId={}, newPrefix={}, env={}] for merchant {}",
+                credentialId, savedReplacement.getId(), keyPrefix, env, merchantId);
+
+        return new ApiKeyCreatedResponse(
+                savedReplacement.getId(),
+                rawApiKey,
+                keyPrefix,
+                env,
+                savedReplacement.getLabel(),
+                savedReplacement.getScopes(),
+                savedReplacement.getExpiresAt()
+        );
     }
 
     @Transactional

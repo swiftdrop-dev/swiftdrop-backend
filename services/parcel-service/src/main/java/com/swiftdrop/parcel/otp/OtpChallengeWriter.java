@@ -80,7 +80,8 @@ public class OtpChallengeWriter {
                     assignment.getId(), trustedCourierId, codeHash, now, expiresAt));
             PreparedOtpDelivery prepared = new PreparedOtpDelivery(new OtpChallengeReceipt(challengeId, expiresAt,
                     now.plus(RESEND_COOLDOWN), maskPhone(parcel.getRecipientPhone())),
-                    parcelId, parcel.getRecipientPhone(), code);
+                    parcelId, parcel.getTrackingNumber(), parcel.getSenderId(),
+                    parcel.getRecipientPhone(), code);
             handedOff = true;
             return prepared;
         } finally {

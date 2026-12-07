@@ -40,6 +40,30 @@ public record CreateParcelBookingRequest(
 
         String toZoneCode,
 
-        String deliveryType
+        String deliveryType,
+
+        BigDecimal declaredValue,
+
+        String specialInstructions
 ) {
+    public CreateParcelBookingRequest(
+            String recipientName,
+            String recipientPhone,
+            String recipientAddress,
+            String pickupAddress,
+            String description,
+            BigDecimal weightKg,
+            String parcelSize,
+            Boolean fragile,
+            String paymentMethod,
+            BigDecimal totalFee,
+            String senderName,
+            String senderPhone,
+            String fromZoneCode,
+            String toZoneCode,
+            String deliveryType) {
+        this(recipientName, recipientPhone, recipientAddress, pickupAddress, description,
+                weightKg, parcelSize, fragile, paymentMethod, totalFee, senderName, senderPhone,
+                fromZoneCode, toZoneCode, deliveryType, null, null);
+    }
 }

@@ -13,6 +13,7 @@ import com.swiftdrop.merchant.entity.Merchant;
 import com.swiftdrop.merchant.entity.MerchantApiCredential;
 import com.swiftdrop.merchant.entity.MerchantOrder;
 import com.swiftdrop.merchant.entity.enums.MerchantStatus;
+import com.swiftdrop.merchant.exception.IdempotencyConflictException;
 import com.swiftdrop.merchant.exception.ResourceNotFoundException;
 import com.swiftdrop.merchant.exception.UnauthenticatedException;
 import com.swiftdrop.merchant.exception.UnauthorizedException;
@@ -206,6 +207,31 @@ class MerchantOrderServiceTest {
     }
 
     @Test
+    void shouldThrowIdempotencyConflictWhenKeyReusedWithDifferentPayload() {
+        MerchantOrder existing = new MerchantOrder();
+        existing.setId(UUID.randomUUID());
+        existing.setMerchant(approvedMerchant);
+        existing.setMerchantOrderRef("ORD-EXISTING");
+        existing.setTrackingNumber("SWF-2026-EXISTING");
+        existing.setParcelId("prc_existing");
+        existing.setStatus("CREATED");
+        existing.setRecipientName("Bob");
+        existing.setRecipientPhone("+94771111111");
+        existing.setWeightKg(new BigDecimal("1.000"));
+
+        when(merchantOrderRepository.findByMerchantIdAndIdempotencyKey(approvedMerchant.getId(), "existing-key"))
+                .thenReturn(Optional.of(existing));
+
+        MerchantOrderCreateRequest conflicting = new MerchantOrderCreateRequest();
+        conflicting.setMerchantOrderRef("ORD-DIFFERENT");
+        conflicting.setWeightKg(new BigDecimal("2.500"));
+
+        assertThrows(IdempotencyConflictException.class,
+                () -> merchantOrderService.createOrder(approvedMerchant, conflicting, "existing-key"));
+        verify(parcelServiceClient, never()).bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void shouldHandleBulkOrdersWithPartialFailures() {
         MerchantOrderCreateRequest req1 = new MerchantOrderCreateRequest();
         req1.setMerchantOrderRef("ORD-BULK-1");
@@ -312,5 +338,55 @@ class MerchantOrderServiceTest {
 
         assertThrows(ResourceNotFoundException.class, () ->
                 merchantOrderService.getOrder(approvedMerchant, "NON_EXIST"));
+    }
+
+    @Test
+    void shouldAllowApiKeyWithRequiredScope() {
+        validCredential.setScopes("orders:read,orders:write");
+        when(merchantCredentialService.findValidCredential("sk_live_scoped"))
+                .thenReturn(Optional.of(validCredential));
+
+        Merchant resolved = merchantOrderService.resolveMerchant(
+                "sk_live_scoped", null, null, "orders:write", "parcels:create");
+        assertEquals(approvedMerchant.getId(), resolved.getId());
+    }
+
+    @Test
+    void shouldRejectApiKeyWithInsufficientScope() {
+        validCredential.setScopes("orders:read");
+        when(merchantCredentialService.findValidCredential("sk_live_readonly"))
+                .thenReturn(Optional.of(validCredential));
+
+        assertThrows(UnauthorizedException.class, () ->
+                merchantOrderService.resolveMerchant("sk_live_readonly", null, null, "orders:write", "parcels:create"));
+    }
+
+    @Test
+    void shouldRejectInvalidBulkItemAndStillProcessValidItem() {
+        MerchantOrderCreateRequest invalidReq = new MerchantOrderCreateRequest();
+        invalidReq.setMerchantOrderRef("ORD-BAD-WT");
+        invalidReq.setWeightKg(BigDecimal.ZERO);
+
+        MerchantOrderCreateRequest validReq = new MerchantOrderCreateRequest();
+        validReq.setMerchantOrderRef("ORD-GOOD");
+        validReq.setWeightKg(new BigDecimal("1.5"));
+
+        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new ParcelServiceClient.BookParcelResult("prc_ok", "SWF-OK", "CREATED", new BigDecimal("400.00")));
+        when(merchantOrderRepository.save(any(MerchantOrder.class))).thenAnswer(inv -> {
+            MerchantOrder o = inv.getArgument(0);
+            o.setId(UUID.randomUUID());
+            o.setCreatedAt(Instant.now());
+            o.setUpdatedAt(Instant.now());
+            return o;
+        });
+
+        BulkMerchantOrderResponse res = merchantOrderService.createBulkOrders(
+                approvedMerchant, new BulkMerchantOrderRequest(List.of(invalidReq, validReq)));
+
+        assertEquals(2, res.getTotalCount());
+        assertEquals(1, res.getSuccessCount());
+        assertEquals(1, res.getFailureCount());
+        assertEquals("VALIDATION_FAILED", res.getFailedOrders().get(0).errorCode());
     }
 }

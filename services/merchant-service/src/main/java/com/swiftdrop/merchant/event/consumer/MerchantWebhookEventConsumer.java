@@ -4,9 +4,11 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.merchant.config.RabbitMqConfig;
 import com.swiftdrop.merchant.entity.Merchant;
+import com.swiftdrop.merchant.entity.MerchantOrder;
 import com.swiftdrop.merchant.entity.WebhookDelivery;
 import com.swiftdrop.merchant.entity.WebhookEndpoint;
 import com.swiftdrop.merchant.entity.enums.WebhookEventType;
+import com.swiftdrop.merchant.repository.MerchantOrderRepository;
 import com.swiftdrop.merchant.repository.MerchantRepository;
 import com.swiftdrop.merchant.repository.WebhookDeliveryRepository;
 import com.swiftdrop.merchant.repository.WebhookEndpointRepository;
@@ -15,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,8 +26,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Component
@@ -32,7 +37,10 @@ public class MerchantWebhookEventConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(MerchantWebhookEventConsumer.class);
 
+    private static final Set<String> TERMINAL_ORDER_STATUSES = Set.of("DELIVERED", "RETURNED", "CANCELLED");
+
     private final MerchantRepository merchantRepository;
+    private final MerchantOrderRepository merchantOrderRepository;
     private final WebhookEndpointRepository endpointRepository;
     private final WebhookDeliveryRepository deliveryRepository;
     private final WebhookDispatcherService dispatcherService;
@@ -44,7 +52,19 @@ public class MerchantWebhookEventConsumer {
             WebhookDeliveryRepository deliveryRepository,
             WebhookDispatcherService dispatcherService,
             ObjectMapper objectMapper) {
+        this(merchantRepository, null, endpointRepository, deliveryRepository, dispatcherService, objectMapper);
+    }
+
+    @Autowired
+    public MerchantWebhookEventConsumer(
+            MerchantRepository merchantRepository,
+            MerchantOrderRepository merchantOrderRepository,
+            WebhookEndpointRepository endpointRepository,
+            WebhookDeliveryRepository deliveryRepository,
+            WebhookDispatcherService dispatcherService,
+            ObjectMapper objectMapper) {
         this.merchantRepository = merchantRepository;
+        this.merchantOrderRepository = merchantOrderRepository;
         this.endpointRepository = endpointRepository;
         this.deliveryRepository = deliveryRepository;
         this.dispatcherService = dispatcherService;
@@ -103,7 +123,7 @@ public class MerchantWebhookEventConsumer {
         }
 
         // Match to a registered merchant
-        Optional<Merchant> merchantOpt = resolveMerchant(payload);
+        Optional<Merchant> merchantOpt = resolveMerchant(payload, parcelId, trackingNumber);
         if (merchantOpt.isEmpty()) {
             log.debug("Event on parcel [{}] does not belong to any merchant; ignoring", trackingNumber);
             return;
@@ -112,6 +132,11 @@ public class MerchantWebhookEventConsumer {
         Merchant merchant = merchantOpt.get();
 
         String rawEventType = getString(payload, "eventType");
+        String targetOrderStatus = resolveOrderStatus(rawEventType, payload);
+        if (targetOrderStatus != null) {
+            syncMerchantOrderStatus(merchant.getId(), parcelId, trackingNumber, targetOrderStatus);
+        }
+
         String normalizedEventType = resolveWebhookEventType(rawEventType, payload);
         if (normalizedEventType == null) {
             log.info("Ignoring unhandled event type [{}] for merchant [{}]", rawEventType, merchant.getId());
@@ -183,9 +208,11 @@ public class MerchantWebhookEventConsumer {
         }
     }
 
-    private Optional<Merchant> resolveMerchant(Map<String, Object> payload) {
+    private Optional<Merchant> resolveMerchant(Map<String, Object> payload, String parcelId, String trackingNumber) {
         String merchantIdStr = getString(payload, "merchantId");
+        boolean hasExplicitIdentity = false;
         if (merchantIdStr != null && !merchantIdStr.isBlank()) {
+            hasExplicitIdentity = true;
             try {
                 UUID merchantId = UUID.fromString(merchantIdStr.trim());
                 Optional<Merchant> m = merchantRepository.findById(merchantId);
@@ -198,6 +225,7 @@ public class MerchantWebhookEventConsumer {
 
         String senderId = getString(payload, "senderId");
         if (senderId != null && !senderId.isBlank()) {
+            hasExplicitIdentity = true;
             try {
                 UUID senderUuid = UUID.fromString(senderId.trim());
                 Optional<Merchant> m = merchantRepository.findByUserId(senderUuid);
@@ -208,7 +236,141 @@ public class MerchantWebhookEventConsumer {
             }
         }
 
+        // Only fall back to parcel/tracking lookup when the event omits merchantId and senderId
+        // (for example, dispatch-service COURIER_ACCEPTED events).
+        if (!hasExplicitIdentity && merchantOrderRepository != null) {
+            Optional<MerchantOrder> orderOpt = findOrderWithoutMerchantScope(parcelId, trackingNumber);
+            if (orderOpt.isPresent() && orderOpt.get().getMerchant() != null) {
+                return Optional.of(orderOpt.get().getMerchant());
+            }
+        }
+
         return Optional.empty();
+    }
+
+    private Optional<MerchantOrder> findOrderWithoutMerchantScope(String parcelId, String trackingNumber) {
+        if (parcelId != null && !parcelId.isBlank()) {
+            Optional<MerchantOrder> byParcel = merchantOrderRepository.findFirstByParcelId(parcelId);
+            if (byParcel.isPresent()) {
+                return byParcel;
+            }
+        }
+        if (trackingNumber != null && !trackingNumber.isBlank()) {
+            return merchantOrderRepository.findFirstByTrackingNumber(trackingNumber);
+        }
+        return Optional.empty();
+    }
+
+    private void syncMerchantOrderStatus(UUID merchantId, String parcelId, String trackingNumber, String targetStatus) {
+        if (merchantOrderRepository == null || merchantId == null || targetStatus == null) {
+            return;
+        }
+
+        Optional<MerchantOrder> orderOpt = Optional.empty();
+        if (parcelId != null && !parcelId.isBlank()) {
+            orderOpt = merchantOrderRepository.findByMerchantIdAndParcelId(merchantId, parcelId);
+        }
+        if (orderOpt.isEmpty() && trackingNumber != null && !trackingNumber.isBlank()) {
+            orderOpt = merchantOrderRepository.findByMerchantIdAndTrackingNumber(merchantId, trackingNumber);
+        }
+        if (orderOpt.isEmpty()) {
+            return;
+        }
+
+        MerchantOrder order = orderOpt.get();
+        if (order.getMerchant() != null && !merchantId.equals(order.getMerchant().getId())) {
+            log.warn("Refusing status sync for order [{}]: merchant ownership mismatch", order.getId());
+            return;
+        }
+
+        String currentStatus = order.getStatus();
+        if (!shouldTransitionOrderStatus(currentStatus, targetStatus)) {
+            log.debug("Ignoring duplicate or out-of-order status transition [{} -> {}] for order [{}]",
+                    currentStatus, targetStatus, order.getId());
+            return;
+        }
+
+        order.setStatus(targetStatus);
+        merchantOrderRepository.save(order);
+        log.info("Synchronized merchant order [id={}, tracking={}] status: {} -> {}",
+                order.getId(), order.getTrackingNumber(), currentStatus, targetStatus);
+    }
+
+    static boolean shouldTransitionOrderStatus(String currentStatus, String targetStatus) {
+        if (targetStatus == null || targetStatus.isBlank()) {
+            return false;
+        }
+        String target = targetStatus.trim().toUpperCase(Locale.ROOT);
+        if (currentStatus == null || currentStatus.isBlank()) {
+            return true;
+        }
+        String current = currentStatus.trim().toUpperCase(Locale.ROOT);
+        if (current.equals(target)) {
+            return false;
+        }
+        if (TERMINAL_ORDER_STATUSES.contains(current)) {
+            return false;
+        }
+        if (TERMINAL_ORDER_STATUSES.contains(target)) {
+            return true;
+        }
+        if (("FAILED".equals(current) || "DELIVERY_FAILED".equals(current))
+                && ("IN_TRANSIT".equals(target) || "OUT_FOR_DELIVERY".equals(target))) {
+            return true;
+        }
+        return statusRank(target) > statusRank(current);
+    }
+
+    private static int statusRank(String status) {
+        return switch (status) {
+            case "CREATED", "PENDING" -> 0;
+            case "ASSIGNED" -> 1;
+            case "PICKED_UP" -> 2;
+            case "IN_TRANSIT" -> 3;
+            case "OUT_FOR_DELIVERY" -> 4;
+            case "FAILED", "DELIVERY_FAILED" -> 5;
+            case "DELIVERED", "RETURNED", "CANCELLED" -> 6;
+            default -> -1;
+        };
+    }
+
+    private String resolveOrderStatus(String rawEventType, Map<String, Object> payload) {
+        String eventType = rawEventType != null ? rawEventType.trim().toUpperCase(Locale.ROOT) : "";
+        String status = getString(payload, "status");
+        if (status != null) {
+            status = status.trim().toUpperCase(Locale.ROOT);
+        }
+
+        if ("DELIVERED".equals(status) || eventType.contains("DELIVERED") || eventType.contains("COMPLETED")) {
+            return "DELIVERED";
+        }
+        if ("CANCELLED".equals(status) || "CANCELED".equals(status) || eventType.contains("CANCEL")) {
+            return "CANCELLED";
+        }
+        if ("RETURNED".equals(status) || eventType.contains("RETURNED")) {
+            return "RETURNED";
+        }
+        if ("FAILED".equals(status) || "DELIVERY_FAILED".equals(status)
+                || eventType.contains("DELIVERY_FAILED") || eventType.contains("FAILED")) {
+            return "FAILED";
+        }
+        if ("OUT_FOR_DELIVERY".equals(status) || eventType.contains("OUT_FOR_DELIVERY")) {
+            return "OUT_FOR_DELIVERY";
+        }
+        if ("IN_TRANSIT".equals(status) || eventType.contains("IN_TRANSIT")) {
+            return "IN_TRANSIT";
+        }
+        if ("PICKED_UP".equals(status) || "PICKEDUP".equals(status)
+                || eventType.contains("PICKED_UP") || eventType.contains("PICKEDUP")) {
+            return "PICKED_UP";
+        }
+        if ("ASSIGNED".equals(status) || eventType.contains("ASSIGNED") || eventType.contains("ACCEPTED")) {
+            return "ASSIGNED";
+        }
+        if ("CREATED".equals(status) || eventType.contains("CREATED") || eventType.contains("BOOK")) {
+            return "CREATED";
+        }
+        return null;
     }
 
     private String resolveWebhookEventType(String rawEventType, Map<String, Object> payload) {

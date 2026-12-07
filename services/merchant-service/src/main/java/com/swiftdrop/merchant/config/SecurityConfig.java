@@ -39,12 +39,13 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info")
                         .permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/v1/merchants/admin/**").hasRole("ADMIN")
                         // Account creation can be submitted by authenticated customer or merchant accounts.
                         .requestMatchers(HttpMethod.POST, "/api/v1/merchants/onboarding/register")
                         .hasAnyRole("CUSTOMER", "MERCHANT")
-                        .requestMatchers("/api/v1/merchants/onboarding/me").hasRole("MERCHANT")
+                        .requestMatchers("/api/v1/merchants/onboarding/me").hasAnyRole("CUSTOMER", "MERCHANT")
                         .requestMatchers("/api/v1/merchants/onboarding/**").hasAnyRole("MERCHANT", "ADMIN")
                         .requestMatchers("/api/v1/merchants/*/credentials", "/api/v1/merchants/*/credentials/**").hasAnyRole("MERCHANT", "ADMIN")
                         .requestMatchers("/api/v1/merchants/*/webhooks", "/api/v1/merchants/*/webhooks/**").hasAnyRole("MERCHANT", "ADMIN")

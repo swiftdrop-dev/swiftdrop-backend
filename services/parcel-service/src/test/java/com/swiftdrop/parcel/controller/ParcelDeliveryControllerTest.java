@@ -197,4 +197,31 @@ class ParcelDeliveryControllerTest {
                 .andExpect(jsonPath("$.previousStatus").value("picked_up"))
                 .andExpect(jsonPath("$.status").value("in_transit"));
     }
+
+    @Test
+    void getDeliveryPhotoAllowsAssignedCourierAndRejectsUnauthorizedUser() throws Exception {
+        UUID proofId = UUID.randomUUID();
+        Parcel parcel = new Parcel("prc_001", COURIER, "SWF-2026-00112233", "delivered",
+                "2026-11-22", "Nimal", "+94771112233", "123 Main St");
+        parcel.setSenderId("cccccccc-cccc-cccc-cccc-cccccccccccc");
+        byte[] imageBytes = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47};
+
+        when(parcelRepository.findById("prc_001")).thenReturn(java.util.Optional.of(parcel));
+        when(photoProofService.retrieve("prc_001", proofId))
+                .thenReturn(new DeliveryPhotoProofService.RetrievedDeliveryPhoto(imageBytes, "image/png", "png"));
+
+        mockMvc.perform(get("/api/v1/parcels/prc_001/delivery-photo/" + proofId))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().contentType("image/png"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().bytes(imageBytes));
+
+        // Switch to an unrelated customer and confirm access is denied (404)
+        UserPrincipal otherUser = new UserPrincipal(
+                UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd"), "other@swiftdrop.test", "customer");
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(otherUser, null, otherUser.getAuthorities()));
+
+        mockMvc.perform(get("/api/v1/parcels/prc_001/delivery-photo/" + proofId))
+                .andExpect(status().isNotFound());
+    }
 }

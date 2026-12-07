@@ -202,4 +202,49 @@ class NotificationLifecycleEventConsumerTest {
                 .isInstanceOf(AmqpRejectAndDontRequeueException.class)
                 .hasMessageContaining("Malformed JSON message");
     }
+
+    @Test
+    void handleLifecycleEvent_parcelAssigned_notifiesAuthoritativeCustomerOnce() {
+        Map<String, Object> payload = Map.of(
+                "eventId", "evt-parcel-assigned-1",
+                "eventType", "PARCEL_ASSIGNED",
+                "parcelId", "pcl-55",
+                "trackingNumber", "SWD-555",
+                "senderId", "cust-55",
+                "customerId", "cust-55",
+                "courierId", "cou-9",
+                "status", "assigned"
+        );
+
+        when(repository.existsByEventId("evt-parcel-assigned-1")).thenReturn(false);
+        when(templateService.generateContent(eq(NotificationType.COURIER_ASSIGNED), eq("SWD-555"), any()))
+                .thenReturn(new NotificationTemplateContent("Courier Assigned - SWD-555", "Courier assigned"));
+        when(repository.saveAndFlush(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        consumer.handleLifecycleEvent(payload);
+
+        ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
+        verify(repository, times(1)).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getNotificationType()).isEqualTo(NotificationType.COURIER_ASSIGNED);
+        assertThat(captor.getValue().getRecipientId()).isEqualTo("cust-55");
+    }
+
+    @Test
+    void handleLifecycleEvent_missingRecipientId_isSkippedAndNeverSentToAnonymous() {
+        Map<String, Object> payload = Map.of(
+                "eventId", "evt-no-customer-1",
+                "eventType", "COURIER_ACCEPTED",
+                "parcelId", "pcl-56",
+                "trackingNumber", "SWD-556",
+                "courierId", "cou-9",
+                "status", "ASSIGNED"
+        );
+
+        when(repository.existsByEventId("evt-no-customer-1")).thenReturn(false);
+
+        consumer.handleLifecycleEvent(payload);
+
+        verify(repository, never()).saveAndFlush(any());
+        verify(dispatcher, never()).dispatch(any());
+    }
 }
