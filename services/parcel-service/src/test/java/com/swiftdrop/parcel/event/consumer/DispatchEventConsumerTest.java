@@ -6,6 +6,7 @@ import com.swiftdrop.parcel.entity.ParcelAssignment;
 import com.swiftdrop.parcel.event.ParcelBookedApplicationEvent;
 import com.swiftdrop.parcel.repository.ParcelRepository;
 import com.swiftdrop.parcel.service.AssignmentOutcome;
+import com.swiftdrop.parcel.service.DispatchCancellationService;
 import com.swiftdrop.parcel.service.OutboxEventService;
 import com.swiftdrop.parcel.service.ParcelAssignmentService;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +41,9 @@ class DispatchEventConsumerTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private DispatchCancellationService cancellationService;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
     private DispatchEventConsumer consumer;
 
@@ -50,7 +54,8 @@ class DispatchEventConsumerTest {
                 parcelRepository,
                 outboxEventService,
                 objectMapper,
-                eventPublisher
+                eventPublisher,
+                cancellationService
         );
     }
 
@@ -148,5 +153,47 @@ class DispatchEventConsumerTest {
     @Test
     void handleDispatchEvent_rejectsNullMessage() {
         assertThrows(AmqpRejectAndDontRequeueException.class, () -> consumer.handleDispatchEvent(null));
+    }
+
+    // D41: a dispatcher's cancellation carries no courierId and used to be dropped.
+    @Test
+    void dispatchCancelledWithoutCourier_cancelsTheParcel() {
+        String json = """
+                {"eventId": "evt-1", "eventType": "DISPATCH_CANCELLED", "jobId": "job-1", "parcelId": "prc_001",
+                 "trackingNumber": "SWF-2026-TEST", "status": "CANCELLED", "reason": "Cancelled by dispatcher"}
+                """;
+        Parcel parcel = new Parcel("prc_001", null, "SWF-2026-TEST", "CREATED", null, "Recipient", "0711111111", "Address");
+        when(parcelRepository.findById("prc_001")).thenReturn(Optional.of(parcel));
+        when(cancellationService.cancel("prc_001", "evt-1", "Cancelled by dispatcher")).thenReturn(true);
+
+        consumer.handleDispatchEvent(json);
+
+        verify(cancellationService).cancel("prc_001", "evt-1", "Cancelled by dispatcher");
+        verifyNoInteractions(assignmentService);
+    }
+
+    @Test
+    void dispatchCancelled_findsTheParcelByTrackingNumber() {
+        String json = """
+                {"eventId": "evt-2", "eventType": "DISPATCH_CANCELLED", "trackingNumber": "SWF-2026-TEST", "reason": ""}
+                """;
+        Parcel parcel = new Parcel("prc_001", null, "SWF-2026-TEST", "CREATED", null, "Recipient", "0711111111", "Address");
+        when(parcelRepository.findByTrackingNumber("SWF-2026-TEST")).thenReturn(Optional.of(parcel));
+
+        consumer.handleDispatchEvent(json);
+
+        verify(cancellationService).cancel("prc_001", "evt-2", "");
+    }
+
+    @Test
+    void dispatchCancelledForAnUnknownParcel_goesToTheDlq() {
+        String json = """
+                {"eventId": "evt-3", "eventType": "DISPATCH_CANCELLED", "parcelId": "missing", "trackingNumber": "SWF-NONE"}
+                """;
+        when(parcelRepository.findById("missing")).thenReturn(Optional.empty());
+        when(parcelRepository.findByTrackingNumber("SWF-NONE")).thenReturn(Optional.empty());
+
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> consumer.handleDispatchEvent(json));
+        verifyNoInteractions(cancellationService);
     }
 }

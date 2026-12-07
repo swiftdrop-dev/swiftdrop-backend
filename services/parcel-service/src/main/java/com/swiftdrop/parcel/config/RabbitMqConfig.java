@@ -68,6 +68,16 @@ public class RabbitMqConfig {
                 .with("courier.accepted");
     }
 
+    /** dispatch-service's DispatchJobCancelledEvent (a dispatcher cancelled the job), D41. */
+    public static final String ROUTING_KEY_DISPATCH_CANCELLED = "dispatch.dispatchjobcancelledevent";
+
+    @Bean
+    public Binding dispatchCancelledBinding() {
+        return BindingBuilder.bind(dispatchEventsQueue())
+                .to(swiftDropExchange())
+                .with(ROUTING_KEY_DISPATCH_CANCELLED);
+    }
+
     @Bean
     public MessageConverter jsonMessageConverter() {
         return new Jackson2JsonMessageConverter();
