@@ -34,6 +34,11 @@ public class ParcelRestExceptionHandler {
         return error(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
     }
 
+    @ExceptionHandler(PricingRejectedException.class)
+    public ResponseEntity<RestErrorResponse> handlePricingRejected(PricingRejectedException exception) {
+        return error(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
     @ExceptionHandler(AssignmentConflictException.class)
     public ResponseEntity<RestErrorResponse> handleConflict(AssignmentConflictException exception) {
         return error(HttpStatus.CONFLICT, exception.getMessage());

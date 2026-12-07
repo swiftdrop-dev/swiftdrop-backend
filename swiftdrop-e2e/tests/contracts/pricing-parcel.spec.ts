@@ -136,11 +136,11 @@ test.describe('parcel-service', () => {
   });
 
   test('D15: booking an unknown zone or unpriced route is a client error, not 503 "pricing unavailable"', async () => {
-    test.fail(true, 'D15 (P3): parcel-service maps every pricing error to 503 "Pricing service is unavailable"');
     for (const over of [{ fromZoneCode: 'ZONE_NOPE' }, { fromZoneCode: 'ZONE_CP_KANDY', toZoneCode: 'ZONE_SP_GALLE' }]) {
       const r = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body: booking('zone', over) });
       test.info().annotations.push({ type: 'D15', description: `${JSON.stringify(over)} -> ${r.status} ${r.body?.message}` });
-      expect([400, 404, 422], show(r)).toContain(r.status);
+      expect(r.status, show(r)).toBe(400); // D15 fixed: a client error, with pricing's reason
+      expect(String(r.body?.message ?? '')).toMatch(/^Cannot price this booking/);
     }
   });
 

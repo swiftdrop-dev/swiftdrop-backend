@@ -118,6 +118,23 @@ class CustomerParcelControllerTest {
     }
 
     @Test
+    void bookingAnUnknownZoneIs400AndAnOutageIs503_D15() throws Exception {
+        String body = """
+                {"recipientName":"Kamal Perera","recipientPhone":"+94771234567","recipientAddress":"12 Temple Rd, Kandy",
+                 "pickupAddress":"45 Galle Rd, Colombo 03","weightKg":2.5,"fromZoneCode":"ZONE_NOPE",
+                 "toZoneCode":"ZONE_CP_KANDY","recipientEmail":"kamal@example.test"}
+                """;
+        when(parcelBookingService.bookParcel(any(), any(), any()))
+                .thenThrow(new com.swiftdrop.parcel.exception.PricingRejectedException("Cannot price this booking: Zone not found: ZONE_NOPE"))
+                .thenThrow(new com.swiftdrop.parcel.exception.PricingUnavailableException("Pricing service is unavailable"));
+        mockMvc.perform(post("/api/v1/parcels").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Cannot price this booking: Zone not found: ZONE_NOPE"));
+        mockMvc.perform(post("/api/v1/parcels").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
     void customerBookingPassesTheCustomersOwnEmailForTheDeliveryCode() throws Exception {
         when(parcelBookingService.bookParcel(any(), any(), any())).thenAnswer(invocation -> {
             com.swiftdrop.parcel.dto.request.CreateParcelBookingRequest req = invocation.getArgument(0);
