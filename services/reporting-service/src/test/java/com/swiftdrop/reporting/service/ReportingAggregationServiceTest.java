@@ -237,8 +237,6 @@ class ReportingAggregationServiceTest {
                 .andRespond(withSuccess(
                         "{\"totalParcels\":0,\"pending\":0,\"inTransit\":0,\"delivered\":0,\"failed\":0}",
                         MediaType.APPLICATION_JSON));
-        mockServer.expect(requestTo(DISPATCH_URL + "/api/v1/dispatch/jobs/summary"))
-                .andRespond(withSuccess("{\"data\":{}}", MediaType.APPLICATION_JSON));
 
         StatusDistributionResponse dist = service.getStatusDistribution();
         assertEquals(0L, dist.total());
@@ -246,6 +244,45 @@ class ReportingAggregationServiceTest {
             assertEquals(0L, item.count());
             assertEquals(0.0, item.percentage());
         }
+    }
+
+    @Test
+    @DisplayName("D18: each parcel is counted once; the buckets add up to the total and dispatch is not asked")
+    void statusDistributionCountsEachParcelOnce() {
+        mockServer.expect(requestTo(PARCEL_URL + "/api/v1/parcels/admin/summary"))
+                .andRespond(withSuccess("""
+                        {"totalParcels":30,"pending":6,"inTransit":12,"delivered":8,"failed":3,
+                         "statusCounts":{"created":5,"pending":1,"assigned":4,"picked_up":2,"in_transit":3,
+                                         "out_for_delivery":3,"delivered":8,"failed":1,"cancelled":2,"returned":1}}""",
+                        MediaType.APPLICATION_JSON));
+
+        StatusDistributionResponse dist = service.getStatusDistribution();
+
+        mockServer.verify();   // only parcel-service was called
+        assertEquals(30L, dist.total());
+        assertEquals(30L, dist.distribution().stream().mapToLong(StatusDistributionItem::count).sum());
+        java.util.Map<String, Long> byStatus = new java.util.HashMap<>();
+        dist.distribution().forEach(i -> byStatus.put(i.status(), i.count()));
+        assertEquals(8L, byStatus.get("Delivered"));
+        assertEquals(8L, byStatus.get("In Transit"));
+        assertEquals(6L, byStatus.get("Pending Assignment"));
+        assertEquals(4L, byStatus.get("Assigned"));
+        assertEquals(3L, byStatus.get("Failed / Cancelled"));
+        assertEquals(1L, byStatus.get("Returned"));
+        assertFalse(byStatus.containsKey("Other"));
+    }
+
+    @Test
+    @DisplayName("D18: an unknown status lands in Other, so the buckets still add up")
+    void statusDistributionUnknownStatusIsOther() {
+        mockServer.expect(requestTo(PARCEL_URL + "/api/v1/parcels/admin/summary"))
+                .andRespond(withSuccess("""
+                        {"totalParcels":3,"statusCounts":{"delivered":1,"on_hold":2}}""", MediaType.APPLICATION_JSON));
+
+        StatusDistributionResponse dist = service.getStatusDistribution();
+
+        assertEquals(3L, dist.distribution().stream().mapToLong(StatusDistributionItem::count).sum());
+        assertEquals(2L, dist.distribution().stream().filter(i -> i.status().equals("Other")).findFirst().orElseThrow().count());
     }
 
     @Test

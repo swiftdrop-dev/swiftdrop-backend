@@ -294,32 +294,34 @@ public class ReportingAggregationService {
                 throw new IllegalStateException("Empty response from parcel-service");
             }
 
+            // D18: every bucket comes from parcel-service's own per-status counts, so each parcel is counted once.
+            // (Adding dispatch's assigned jobs counted an assigned parcel twice: also in parcel-service's numbers.)
             long total = pNode.path("totalParcels").asLong(0);
-            long delivered = pNode.path("delivered").asLong(0);
-            long inTransit = pNode.path("inTransit").asLong(0);
-            long pending = pNode.path("pending").asLong(0);
-            long failed = pNode.path("failed").asLong(0);
-
-            // Fetch assigned from dispatch if available
-            long assigned = 0;
-            try {
-                JsonNode dNode = createSpec(dispatchUrl + "/api/v1/dispatch/jobs/summary", roleHeader, authHeader)
-                        .retrieve()
-                        .body(JsonNode.class);
-                if (dNode != null) {
-                    JsonNode data = dNode.path("data");
-                    assigned = data.path("assignedPendingAcceptance").asLong(0) + data.path("accepted").asLong(0);
-                }
-            } catch (Exception ignored) {
-                // Secondary service failure is non-fatal for distribution
-            }
-
+            JsonNode counts = pNode.path("statusCounts");
             List<StatusDistributionItem> items = new ArrayList<>();
-            addStatusItem(items, "Delivered", delivered, total);
-            addStatusItem(items, "In Transit", inTransit, total);
-            addStatusItem(items, "Pending Assignment", pending, total);
-            addStatusItem(items, "Assigned", assigned, total);
-            addStatusItem(items, "Failed / Cancelled", failed, total);
+            if (counts.isObject()) {
+                long delivered = sum(counts, "delivered");
+                long inTransit = sum(counts, "picked_up", "in_transit", "out_for_delivery");
+                long pending = sum(counts, "created", "pending");
+                long assigned = sum(counts, "assigned");
+                long failed = sum(counts, "failed", "delivery_failed", "cancelled");
+                long returned = sum(counts, "returned");
+                long other = Math.max(0, total - delivered - inTransit - pending - assigned - failed - returned);
+                addStatusItem(items, "Delivered", delivered, total);
+                addStatusItem(items, "In Transit", inTransit, total);
+                addStatusItem(items, "Pending Assignment", pending, total);
+                addStatusItem(items, "Assigned", assigned, total);
+                addStatusItem(items, "Failed / Cancelled", failed, total);
+                if (returned > 0) addStatusItem(items, "Returned", returned, total);
+                if (other > 0) addStatusItem(items, "Other", other, total);
+            } else {
+                // Older parcel-service without statusCounts: its four groups are disjoint ("in transit" includes
+                // assigned), so no separate Assigned bucket.
+                addStatusItem(items, "Delivered", pNode.path("delivered").asLong(0), total);
+                addStatusItem(items, "In Transit", pNode.path("inTransit").asLong(0), total);
+                addStatusItem(items, "Pending Assignment", pNode.path("pending").asLong(0), total);
+                addStatusItem(items, "Failed / Cancelled", pNode.path("failed").asLong(0), total);
+            }
 
             return new StatusDistributionResponse(total, items);
         } catch (Exception e) {
@@ -327,6 +329,14 @@ public class ReportingAggregationService {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Parcel service unavailable for status distribution: " + e.getMessage());
         }
+    }
+
+    private static long sum(JsonNode counts, String... statuses) {
+        long n = 0;
+        for (String status : statuses) {
+            n += counts.path(status).asLong(0);
+        }
+        return n;
     }
 
     private void addStatusItem(List<StatusDistributionItem> list, String status, long count, long total) {
