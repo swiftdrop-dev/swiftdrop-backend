@@ -320,13 +320,19 @@ skipped forever. `CourierCandidateService.findCandidates` puts each `ASSIGNED_PE
 `pendingOffer` and skips them, so those five couriers never appear as candidates. The sweep also reads only the first
 50 pending offers in no fixed order, so enough stuck rows could starve real expiries.
 
-**Proposed fix (not made):**
+**Backend issue / PR plan (operator decision 2026-12-07: not part of today's release).**
+Title: "fix(dispatch): pending offers without an expiry never expire (D40)". One PR, three parts:
 - A Flyway migration that stamps a past expiry on pending offers that have none:
   `UPDATE dispatch_jobs SET offer_expires_at = now() WHERE status = 'ASSIGNED_PENDING_ACCEPTANCE' AND offer_expires_at IS NULL`.
   The normal sweep then expires them and puts the jobs back in the queue.
 - In code, treat a missing expiry as expired: a repository query
   `status = ASSIGNED_PENDING_ACCEPTANCE AND (offer_expires_at IS NULL OR offer_expires_at < :now) ORDER BY offer_expires_at NULLS FIRST`,
-  and `expireOffer` accepting a NULL expiry. Unit test: a pending offer with NULL expiry is expired by one sweep.
+  and `expireOffer` accepting a NULL expiry.
+- Unit test (`AutoDispatchEngineTest`): a pending offer with a NULL expiry is expired by one sweep, its courier is a
+  candidate again, and an offer with a future expiry is left alone.
+
+On AWS the five affected jobs were cancelled on 2026-12-07 (cleanup group B), so production has no such row today;
+the migration still matters for any other restored data.
 
 **Related, not a defect:** auto-dispatch handles only jobs with a pickup pin, oldest first, 20 per cycle, and offers
 each to a courier not yet offered that job. With old pinned jobs open, it keeps every located courier busy with
