@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { call, data, show } from '../../src/api';
 import { tag, tagEmail, BASE_URL } from '../../src/env';
-import { login, newUser, seed, type Actor } from '../../src/actors';
+import { login, newUser, seed, seedEmail, type Actor } from '../../src/actors';
 import { LOCAL, localJwtSecret, sql } from '../../src/local';
 
 const b64url = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -128,7 +128,7 @@ test.describe('auth-service', () => {
   });
 
   test('login: wrong password 401, unknown user 401 (same message), JWT claims', async () => {
-    const wrong = await call('POST', '/api/v1/auth/login', { body: { email: 'customer@demo.com', password: 'wrong-password' } });
+    const wrong = await call('POST', '/api/v1/auth/login', { body: { email: seedEmail('customer'), password: 'wrong-password' } });
     const unknown = await call('POST', '/api/v1/auth/login', { body: { email: tagEmail('ghost'), password: 'wrong-password' } });
     expect(wrong.status).toBe(401);
     expect(unknown.status).toBe(401);
@@ -137,7 +137,7 @@ test.describe('auth-service', () => {
     const cl = claims(c.token);
     expect(cl.sub).toBe(c.id);
     expect(cl.role).toBe('customer');
-    expect(cl.email).toBe('customer@demo.com');
+    expect(cl.email).toBe(seedEmail('customer'));
     expect(cl.exp - cl.iat).toBeLessThanOrEqual(24 * 3600);
     expect(cl.password ?? cl.passwordHash).toBeUndefined();
   });

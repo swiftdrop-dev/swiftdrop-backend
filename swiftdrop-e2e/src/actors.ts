@@ -5,7 +5,8 @@ import { tag, tagEmail } from './env';
 export type Role = 'customer' | 'merchant' | 'courier' | 'dispatcher' | 'admin';
 export type Actor = { name: string; role: Role; token: string; id: string; email: string; password?: string };
 
-const PASSWORD = process.env.E2E_SEED_PASSWORD ?? 'demo1234';
+/** Password of the seed accounts (`demo1234` locally; E2E_SEED_PASSWORD elsewhere). */
+export const SEED_PASSWORD = process.env.E2E_SEED_PASSWORD ?? 'demo1234';
 
 export async function login(email: string, password: string, name: string): Promise<Actor> {
   const r = await call('POST', '/api/v1/auth/login', { body: { email, password }, actor: name });
@@ -19,7 +20,8 @@ export async function login(email: string, password: string, name: string): Prom
  * each account must exist, be active and have that role.
  */
 const SEED_EMAIL = process.env.E2E_SEED_EMAIL ?? '{role}@demo.com';
-export const seed = (role: Role) => login(SEED_EMAIL.replaceAll('{role}', role), PASSWORD, `seed-${role}`);
+export const seedEmail = (role: Role) => SEED_EMAIL.replaceAll('{role}', role);
+export const seed = (role: Role) => login(seedEmail(role), SEED_PASSWORD, `seed-${role}`);
 
 /** Registers a new tagged user; courier and dispatcher accounts are activated by the admin. */
 export async function newUser(role: Role, label: string, admin?: Actor): Promise<Actor> {
