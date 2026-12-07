@@ -289,3 +289,120 @@ E2E_WORKERS=2 \
 - **Real couriers:** the D13 tests put test couriers on duty near Colombo and book pinned parcels. Auto-dispatch offers a
   pinned job to the nearest on-duty courier, which could be a real one. Run when no real courier is on duty, or skip
   `--grep-invert D13`.
+
+## 9. Backlog from the AWS release (2026-12-06)
+
+- **auth-service should fail fast without `GATEWAY_SERVICE_TOKEN`.** Today it starts, logs "GATEWAY_SERVICE_TOKEN is
+  not set: /internal endpoints refuse every caller" and stays Ready, so a new gateway answers 503
+  `AUTH_CHECK_UNAVAILABLE` to every signed-in request. That happened in the first release attempt: the pod started
+  seconds before External Secrets added the key. Make readiness (or start-up, outside the local profile) fail when the
+  token is missing, as the gateway already does.
+- **Restart pods when their secrets change.** The chart reads secrets with `envFrom`, only at container start, and its
+  `checksum/config` annotation covers the ConfigMaps, not the External Secrets output. Options: Stakater Reloader
+  (annotate the Deployments), or a checksum of the ExternalSecret spec in the pod template. Until then the release
+  runbook applies the ExternalSecrets first, waits for the key, and restarts auth-service after the upgrade.
+
+## 10. D40: offers without an expiry never expire (found on AWS, 2026-12-07)
+
+**Severity: medium.** No data loss, and new offers are not affected. But every courier holding such an offer is
+left out of all dispatcher candidate lists, and nothing ever releases them. Nobody sees why: the dispatcher just gets
+an empty list.
+
+**Evidence (read-only, `dispatcherdb`):**
+- Offers made by the current code expire as designed: 60 s window (`OFFER_TTL_SECONDS`), sweep every 15 s
+  (`AutoDispatchEngine.sweepExpiredOffersAndAutoDispatch`). 196 assignments moved to `EXPIRED` in the 24 h before
+  04:00Z, and the job goes back to the queue (`UNASSIGNED` includes `EXPIRED`).
+- Five jobs from 2026-11-03 to 11-20 are `ASSIGNED_PENDING_ACCEPTANCE` with `offer_expires_at` NULL and **no
+  assignment rows**. They were last updated 2026-11-23, before the offer window existed (Neon data, restored to RDS).
+
+**Cause:** `sweepExpiredOffers` keeps only jobs whose `offerExpiresAt` is set and in the past, so a NULL expiry is
+skipped forever. `CourierCandidateService.findCandidates` puts each `ASSIGNED_PENDING_ACCEPTANCE` job's courier in
+`pendingOffer` and skips them, so those five couriers never appear as candidates. The sweep also reads only the first
+50 pending offers in no fixed order, so enough stuck rows could starve real expiries.
+
+**Backend issue / PR plan (operator decision 2026-12-07: not part of today's release).**
+Title: "fix(dispatch): pending offers without an expiry never expire (D40)". One PR, three parts:
+- A Flyway migration that stamps a past expiry on pending offers that have none:
+  `UPDATE dispatch_jobs SET offer_expires_at = now() WHERE status = 'ASSIGNED_PENDING_ACCEPTANCE' AND offer_expires_at IS NULL`.
+  The normal sweep then expires them and puts the jobs back in the queue.
+- In code, treat a missing expiry as expired: a repository query
+  `status = ASSIGNED_PENDING_ACCEPTANCE AND (offer_expires_at IS NULL OR offer_expires_at < :now) ORDER BY offer_expires_at NULLS FIRST`,
+  and `expireOffer` accepting a NULL expiry.
+- Unit test (`AutoDispatchEngineTest`): a pending offer with a NULL expiry is expired by one sweep, its courier is a
+  candidate again, and an offer with a future expiry is left alone.
+
+On AWS the five affected jobs were cancelled on 2026-12-07 (cleanup group B), so production has no such row today;
+the migration still matters for any other restored data.
+
+**Related, not a defect:** auto-dispatch handles only jobs with a pickup pin, oldest first, 20 per cycle, and offers
+each to a courier not yet offered that job. With old pinned jobs open, it keeps every located courier busy with
+60-second offers, so dispatcher candidate lists are often empty. On AWS, cancelling the old pinned jobs removes this;
+see the pause switch below for the demo.
+
+### Pausing auto-dispatch (proposal, not applied)
+
+Today there is no switch: `@Scheduled(fixedDelay = 15000)` is hard-coded, and the sweep and the auto-dispatch run in
+the same method. A pause needs a small backend change, a new image and a Helm upgrade:
+
+```java
+// AutoDispatchEngine
+@Value("${dispatch.auto-dispatch.enabled:true}") private boolean autoDispatchEnabled;   // via constructor in practice
+
+@Scheduled(fixedDelay = 15000)
+public void sweepExpiredOffersAndAutoDispatch() {
+    sweepExpiredOffers();                 // always: offers must keep expiring
+    if (autoDispatchEnabled) {
+        runAutoDispatchBatch();
+    }
+}
+```
+```properties
+# application.properties
+dispatch.auto-dispatch.enabled=${DISPATCH_AUTO_DISPATCH_ENABLED:true}
+```
+```yaml
+# swiftdrop-infrastructure helm/swiftdrop/values.yaml, services.dispatch-service
+    env:
+      DISPATCH_AUTO_DISPATCH_ENABLED: "false"   # demo: dispatchers assign by hand
+```
+Default stays on, so nothing changes unless the value is set. Turning it back on is the same upgrade with `"true"`
+(the ConfigMap checksum restarts dispatch-service). The manual `POST /api/v1/dispatch/jobs/auto-dispatch` stays.
+
+**Without the change:** auto-dispatch never touches a booking without a pickup pin (the booking UI sends one only
+when the customer drops it). For the viva, book without a pickup pin and keep no old pinned jobs open, and the
+dispatcher assigns by hand.
+
+## 11. D41: a dispatcher's cancel never reaches parcel-service (found on AWS, 2026-12-07)
+
+**Severity: medium.** `POST /api/v1/dispatch/jobs/{id}/cancel` publishes `DISPATCH_CANCELLED` (no courier). tracking-service
+records the parcel as `cancelled`, but parcel-service's `DispatchEventConsumer` drops any dispatch event without a
+`courierId`, so the parcel stays `CREATED`. The customer's parcel list (parcel-service) and tracking then disagree.
+
+Seen on AWS after the approved cleanup: five of qa2.customer's smoke bookings are `CREATED` in parcel-service and
+`cancelled` in tracking. The customer dashboard streams the newest active parcel, learns from tracking that it is
+cancelled, moves to the next one, and so opens and drops one live stream per parcel within a second. tracking-service
+notices a dropped stream only at its next heartbeat (up to ~40 s through the gateway), so a reload inside that window
+gets `429 Too Many Requests` (5 streams per user) and live tracking does not start. The five parcels were left as they
+are (operator decision); a newer active booking puts the dashboard on that one.
+
+**Backend fix (not made):** parcel-service applies `DISPATCH_CANCELLED` without a courier: the parcel moves to
+`CANCELLED` unless it is already terminal (idempotent, same outbox/tracking event as any other cancellation).
+Test: `DispatchEventConsumerTest`, a `DISPATCH_CANCELLED` event without `courierId` cancels a `CREATED` parcel, a
+replay changes nothing, and a delivered parcel is left alone. Frontend, optional: the dashboard picks its active
+parcel once per load instead of re-picking after each tracking refresh.
+
+## 12. D42: courier phone numbers in list responses (2026-12-07)
+
+**Severity: low.** `GET /api/v1/couriers` (directory) and the dispatch candidate list return every courier's phone to
+dispatchers and admins. Decision: phones are need-to-know, so list responses carry none; a dispatcher or admin sees a
+phone only on a single courier or assignment detail view. Fix (not made): drop `phone` from `CourierResponse` in
+lists (a list DTO without it) and from `CourierCandidateResponse`; keep it on `GET /api/v1/couriers/{id}` and the
+assignment detail; check the dispatcher UI still shows the phone where it needs it. The E2E contract "D42: the courier
+directory list carries no phone numbers" is an expected failure until then (it fails only where couriers have a phone).
+
+## 13. Backlog: change-password endpoint
+
+auth-service has no way to change a password: on AWS, qa2.admin's password was rotated with an audited SQL update
+of the BCrypt hash plus `token_version + 1` (deployment log). Add `POST /api/v1/auth/password` (signed-in user;
+current password + new password, same strength rules as registration) that stores the new hash and calls
+`User.revokeIssuedTokens()`, so every token issued before the change stops working; plus an admin reset that does the same.

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { BASE_URL, RUN_ID } from './env';
 import { LOCAL } from './local';
-import type { Actor } from './actors';
+import { SEED_PASSWORD, type Actor } from './actors';
 
 export const UI_DIR = join('artifacts', RUN_ID, 'ui');
 mkdirSync(UI_DIR, { recursive: true });
@@ -77,7 +77,7 @@ export async function shot(page: Page, name: string) {
 export async function uiLogin(page: Page, a: Pick<Actor, 'email'> & { password?: string }) {
   await page.goto('/login');
   await page.getByLabel('Email Address').fill(a.email);
-  await page.getByLabel('Password', { exact: true }).fill(a.password ?? 'demo1234');
+  await page.getByLabel('Password', { exact: true }).fill(a.password ?? SEED_PASSWORD);
   await page.locator('button[type="submit"]').click();
   await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
 }

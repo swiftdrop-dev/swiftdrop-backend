@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { call, data } from '../../src/api';
-import { newUser, seed } from '../../src/actors';
+import { newUser, seed, seedEmail, seedPassword } from '../../src/actors';
 import { onboardMerchant } from '../../src/fixtures';
 import { rolePage, shot, uiLogin } from '../../src/ui';
 
@@ -13,7 +13,7 @@ test('UI: a refused approval is shown as a failure with the reason, never as App
   const biz = data(await call('GET', '/api/v1/merchants/onboarding/me', { token: merchant.token, actor: merchant.name })).businessName as string;
   const rp = await rolePage(browser, 'ui-d32-admin', { allow: [/(status of|http) 40[09].*\/approve/] });
   try {
-    await uiLogin(rp.page, { email: 'admin@demo.com' });
+    await uiLogin(rp.page, { email: seedEmail('admin'), password: seedPassword('admin') });
     await rp.page.goto('/admin/merchants');
     await rp.page.getByPlaceholder('Search business, reg #, email...').fill(biz);
     const row = rp.page.locator('tr, article, li, .card', { hasText: biz }).filter({ has: rp.page.getByRole('button', { name: /Inspect & Review/ }) }).last();
