@@ -136,7 +136,14 @@ test.describe('parcel-service', () => {
   });
 
   test('D15: booking an unknown zone or unpriced route is a client error, not 503 "pricing unavailable"', async () => {
-    for (const over of [{ fromZoneCode: 'ZONE_NOPE' }, { fromZoneCode: 'ZONE_CP_KANDY', toZoneCode: 'ZONE_SP_GALLE' }]) {
+    // An unpriced route between two known zones depends on the environment's rate table (Kandy -> Galle has no rate
+    // in the seed data but has one on AWS), so ask pricing-service first and only book a route it refuses.
+    const route = { fromZoneCode: 'ZONE_CP_KANDY', toZoneCode: 'ZONE_SP_GALLE' };
+    const quote = await estimate({ ...route, weightKg: 1.5, deliveryType: 'STANDARD' });
+    const cases: Record<string, string>[] = [{ fromZoneCode: 'ZONE_NOPE' }];
+    if (quote.status >= 400 && quote.status < 500) cases.push(route);
+    else test.info().annotations.push({ type: 'D15', description: `route ${route.fromZoneCode}->${route.toZoneCode} is priced here (${quote.status}): not booked` });
+    for (const over of cases) {
       const r = await call('POST', '/api/v1/parcels', { token: customer.token, actor: customer.name, body: booking('zone', over) });
       test.info().annotations.push({ type: 'D15', description: `${JSON.stringify(over)} -> ${r.status} ${r.body?.message}` });
       expect(r.status, show(r)).toBe(400); // D15 fixed: a client error, with pricing's reason
