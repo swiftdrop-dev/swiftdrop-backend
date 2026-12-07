@@ -301,3 +301,67 @@ E2E_WORKERS=2 \
   `checksum/config` annotation covers the ConfigMaps, not the External Secrets output. Options: Stakater Reloader
   (annotate the Deployments), or a checksum of the ExternalSecret spec in the pod template. Until then the release
   runbook applies the ExternalSecrets first, waits for the key, and restarts auth-service after the upgrade.
+
+## 10. D40: offers without an expiry never expire (found on AWS, 2026-12-07)
+
+**Severity: medium.** No data loss, and new offers are not affected. But every courier holding such an offer is
+left out of all dispatcher candidate lists, and nothing ever releases them. Nobody sees why: the dispatcher just gets
+an empty list.
+
+**Evidence (read-only, `dispatcherdb`):**
+- Offers made by the current code expire as designed: 60 s window (`OFFER_TTL_SECONDS`), sweep every 15 s
+  (`AutoDispatchEngine.sweepExpiredOffersAndAutoDispatch`). 196 assignments moved to `EXPIRED` in the 24 h before
+  04:00Z, and the job goes back to the queue (`UNASSIGNED` includes `EXPIRED`).
+- Five jobs from 2026-11-03 to 11-20 are `ASSIGNED_PENDING_ACCEPTANCE` with `offer_expires_at` NULL and **no
+  assignment rows**. They were last updated 2026-11-23, before the offer window existed (Neon data, restored to RDS).
+
+**Cause:** `sweepExpiredOffers` keeps only jobs whose `offerExpiresAt` is set and in the past, so a NULL expiry is
+skipped forever. `CourierCandidateService.findCandidates` puts each `ASSIGNED_PENDING_ACCEPTANCE` job's courier in
+`pendingOffer` and skips them, so those five couriers never appear as candidates. The sweep also reads only the first
+50 pending offers in no fixed order, so enough stuck rows could starve real expiries.
+
+**Proposed fix (not made):**
+- A Flyway migration that stamps a past expiry on pending offers that have none:
+  `UPDATE dispatch_jobs SET offer_expires_at = now() WHERE status = 'ASSIGNED_PENDING_ACCEPTANCE' AND offer_expires_at IS NULL`.
+  The normal sweep then expires them and puts the jobs back in the queue.
+- In code, treat a missing expiry as expired: a repository query
+  `status = ASSIGNED_PENDING_ACCEPTANCE AND (offer_expires_at IS NULL OR offer_expires_at < :now) ORDER BY offer_expires_at NULLS FIRST`,
+  and `expireOffer` accepting a NULL expiry. Unit test: a pending offer with NULL expiry is expired by one sweep.
+
+**Related, not a defect:** auto-dispatch handles only jobs with a pickup pin, oldest first, 20 per cycle, and offers
+each to a courier not yet offered that job. With old pinned jobs open, it keeps every located courier busy with
+60-second offers, so dispatcher candidate lists are often empty. On AWS, cancelling the old pinned jobs removes this;
+see the pause switch below for the demo.
+
+### Pausing auto-dispatch (proposal, not applied)
+
+Today there is no switch: `@Scheduled(fixedDelay = 15000)` is hard-coded, and the sweep and the auto-dispatch run in
+the same method. A pause needs a small backend change, a new image and a Helm upgrade:
+
+```java
+// AutoDispatchEngine
+@Value("${dispatch.auto-dispatch.enabled:true}") private boolean autoDispatchEnabled;   // via constructor in practice
+
+@Scheduled(fixedDelay = 15000)
+public void sweepExpiredOffersAndAutoDispatch() {
+    sweepExpiredOffers();                 // always: offers must keep expiring
+    if (autoDispatchEnabled) {
+        runAutoDispatchBatch();
+    }
+}
+```
+```properties
+# application.properties
+dispatch.auto-dispatch.enabled=${DISPATCH_AUTO_DISPATCH_ENABLED:true}
+```
+```yaml
+# swiftdrop-infrastructure helm/swiftdrop/values.yaml, services.dispatch-service
+    env:
+      DISPATCH_AUTO_DISPATCH_ENABLED: "false"   # demo: dispatchers assign by hand
+```
+Default stays on, so nothing changes unless the value is set. Turning it back on is the same upgrade with `"true"`
+(the ConfigMap checksum restarts dispatch-service). The manual `POST /api/v1/dispatch/jobs/auto-dispatch` stays.
+
+**Without the change:** auto-dispatch never touches a booking without a pickup pin (the booking UI sends one only
+when the customer drops it). For the viva, book without a pickup pin and keep no old pinned jobs open, and the
+dispatcher assigns by hand.
