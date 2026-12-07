@@ -65,6 +65,23 @@ class PricingIntegrationTest {
         server.verify();
     }
 
+    @Test void unknownZoneOrRouteIsABadRequestNotAnOutage() {   // D15
+        for (HttpStatus status : new HttpStatus[]{HttpStatus.NOT_FOUND, HttpStatus.BAD_REQUEST, HttpStatus.UNPROCESSABLE_ENTITY}) {
+            RestClient.Builder builder = RestClient.builder().baseUrl("http://pricing.test");
+            MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+            server.expect(requestTo("http://pricing.test/api/v1/pricing/estimate")).andRespond(withStatus(status));
+            RemotePricing pricing = new RemotePricing(builder.build());
+            assertThatThrownBy(() -> pricing.quote(request())).isInstanceOfSatisfying(ResponseStatusException.class,
+                    error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+        }
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://pricing.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://pricing.test/api/v1/pricing/estimate")).andRespond(withStatus(HttpStatus.FORBIDDEN));
+        RemotePricing pricing = new RemotePricing(builder.build());
+        assertThatThrownBy(() -> pricing.quote(request())).isInstanceOfSatisfying(ResponseStatusException.class,
+                error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    }
+
     @Test void pricingFailureNeverWritesBooking() {
         CustomerParcelRepository repository = mock(CustomerParcelRepository.class);
         PricingPort pricing = mock(PricingPort.class);

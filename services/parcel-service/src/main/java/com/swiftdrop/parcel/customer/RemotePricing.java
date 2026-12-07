@@ -28,6 +28,13 @@ class RemotePricing implements PricingPort {
                     || result.totalFee().scale() > 2 || result.totalFee().compareTo(new java.math.BigDecimal("9999999999.99")) > 0
                     || result.estimatedDays() < 1 || result.estimatedDays() > 365) throw new IllegalArgumentException();
             return result;
+        } catch (org.springframework.web.client.HttpClientErrorException exception) {
+            int status = exception.getStatusCode().value();
+            if (status == 400 || status == 404 || status == 422) {
+                // D15: unknown zone or unpriced route: the caller's mistake, not an outage.
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot price this booking: unknown zone or route");
+            }
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Fee estimate is temporarily unavailable");
         } catch (RestClientException | IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Fee estimate is temporarily unavailable");
         }
