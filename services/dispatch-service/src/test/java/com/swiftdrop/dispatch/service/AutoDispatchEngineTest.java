@@ -79,7 +79,7 @@ class AutoDispatchEngineTest {
         job.setOfferExpiresAt(Instant.now().minus(10, ChronoUnit.SECONDS));
         DispatchAssignment assignment = new DispatchAssignment();
         assignment.setDecision(AssignmentDecision.OFFERED);
-        when(jobRepository.findByStatusIn(any(), any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(job)));
+        when(jobRepository.findExpiredOffers(any(), any(PageRequest.class))).thenReturn(List.of(job));
         when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(job));
         when(assignmentRepository.findFirstByDispatchJobIdAndDecisionOrderByAttemptNumberDesc(jobId, AssignmentDecision.OFFERED))
                 .thenReturn(Optional.of(assignment));
@@ -99,11 +99,41 @@ class AutoDispatchEngineTest {
         scanned.setStatus(DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE);
         scanned.setOfferExpiresAt(Instant.now().minus(10, ChronoUnit.SECONDS));
         job.setStatus(DispatchStatus.ACCEPTED);
-        when(jobRepository.findByStatusIn(any(), any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(scanned)));
+        when(jobRepository.findExpiredOffers(any(), any(PageRequest.class))).thenReturn(List.of(scanned));
         when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(job));
 
         assertThat(autoDispatchEngine.sweepExpiredOffers()).isZero();
         assertThat(job.getStatus()).isEqualTo(DispatchStatus.ACCEPTED);
+        verify(jobRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("D40: an offer without an expiry counts as expired, so its courier is released")
+    void expiresAnOfferWithoutAnExpiry() {
+        job.setStatus(DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE);
+        job.setOfferExpiresAt(null);
+        when(jobRepository.findExpiredOffers(any(), any(PageRequest.class))).thenReturn(List.of(job));
+        when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(job));
+        when(assignmentRepository.findFirstByDispatchJobIdAndDecisionOrderByAttemptNumberDesc(jobId, AssignmentDecision.OFFERED))
+                .thenReturn(Optional.empty());   // the old rows have no assignment row
+
+        assertThat(autoDispatchEngine.sweepExpiredOffers()).isEqualTo(1);
+
+        assertThat(job.getStatus()).isEqualTo(DispatchStatus.EXPIRED);
+        verify(jobRepository).save(job);
+    }
+
+    @Test
+    @DisplayName("D40: an offer still inside its window is left alone under the lock")
+    void keepsAnOfferStillInsideItsWindow() {
+        job.setStatus(DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE);
+        job.setOfferExpiresAt(Instant.now().plus(30, ChronoUnit.SECONDS));
+        when(jobRepository.findExpiredOffers(any(), any(PageRequest.class))).thenReturn(List.of(job));
+        when(jobRepository.findByIdForUpdate(jobId)).thenReturn(Optional.of(job));
+
+        assertThat(autoDispatchEngine.sweepExpiredOffers()).isZero();
+
+        assertThat(job.getStatus()).isEqualTo(DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE);
         verify(jobRepository, never()).save(any());
     }
 

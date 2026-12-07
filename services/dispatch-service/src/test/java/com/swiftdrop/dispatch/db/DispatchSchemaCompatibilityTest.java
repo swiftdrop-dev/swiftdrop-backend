@@ -59,7 +59,7 @@ class DispatchSchemaCompatibilityTest {
 
     @Test
     void validatesTheSharedSchemaAndRoundTripsCourierIdsAndFee() {
-        assertThat(text("SELECT MAX(version) FROM flyway_schema_history WHERE success = true")).isEqualTo("5");
+        assertThat(text("SELECT MAX(version) FROM flyway_schema_history WHERE success = true")).isEqualTo("6");
         assertThat(columnType("courier_status_cache", "courier_id")).isEqualTo("varchar");
         assertThat(columnType("dispatch_jobs", "courier_id")).isEqualTo("varchar");
         assertThat(columnType("dispatch_assignments", "courier_id")).isEqualTo("varchar");
@@ -125,6 +125,35 @@ class DispatchSchemaCompatibilityTest {
         assertThat(row.getIsAvailable()).isTrue();
         assertThat(row.getMaxCapacity()).isEqualTo(4);
         assertThat(row.getActiveDeliveriesCount()).isZero();
+    }
+
+    @Test
+    void v6StampsAnExpiryOnlyOnPendingOffersThatHaveNone() throws Exception {
+        // D40: run the migration's own SQL against rows like the restored ones.
+        java.time.Instant future = java.time.Instant.now().plusSeconds(60);
+        DispatchJob noExpiry = newJob();
+        noExpiry.setStatus(DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE);
+        DispatchJob withExpiry = newJob();
+        withExpiry.setStatus(DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE);
+        withExpiry.setOfferExpiresAt(future);
+        DispatchJob queued = newJob();
+        noExpiry = jobRepository.saveAndFlush(noExpiry);
+        withExpiry = jobRepository.saveAndFlush(withExpiry);
+        queued = jobRepository.saveAndFlush(queued);
+        entityManager.clear();
+
+        String sql;
+        try (var in = getClass().getResourceAsStream("/db/migration/V6__stamp_expiry_on_open_offers.sql")) {
+            sql = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        assertThat(entityManager.createNativeQuery(sql).executeUpdate()).isGreaterThanOrEqualTo(1);
+        entityManager.clear();
+
+        assertThat(jobRepository.findById(noExpiry.getId()).orElseThrow().getOfferExpiresAt())
+                .isNotNull().isBeforeOrEqualTo(java.time.Instant.now());
+        assertThat(jobRepository.findById(withExpiry.getId()).orElseThrow().getOfferExpiresAt())
+                .isCloseTo(future, org.assertj.core.api.Assertions.within(1, java.time.temporal.ChronoUnit.MILLIS));
+        assertThat(jobRepository.findById(queued.getId()).orElseThrow().getOfferExpiresAt()).isNull();
     }
 
     private DispatchJob newJob() {

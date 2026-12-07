@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -30,6 +31,17 @@ public interface DispatchJobRepository extends JpaRepository<DispatchJob, UUID> 
     Page<DispatchJob> findByStatusIn(Collection<DispatchStatus> statuses, Pageable pageable);
 
     List<DispatchJob> findByStatusIn(Collection<DispatchStatus> statuses);
+
+    /**
+     * Pending offers whose window has closed, or that never had one (D40: rows from before the offer window
+     * existed), oldest first so stuck rows cannot starve real expiries.
+     */
+    @Query("""
+            select j from DispatchJob j
+            where j.status = com.swiftdrop.dispatch.entity.enums.DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE
+              and (j.offerExpiresAt is null or j.offerExpiresAt < :now)
+            order by j.offerExpiresAt asc nulls first, j.id asc""")
+    List<DispatchJob> findExpiredOffers(@Param("now") Instant now, Pageable pageable);
 
     /** D13: auto-dispatch only considers jobs with a pickup pin, oldest first (unpinned jobs never block the batch). */
     Page<DispatchJob> findByStatusInAndPickupLatitudeIsNotNullAndPickupLongitudeIsNotNullOrderByCreatedAtAsc(

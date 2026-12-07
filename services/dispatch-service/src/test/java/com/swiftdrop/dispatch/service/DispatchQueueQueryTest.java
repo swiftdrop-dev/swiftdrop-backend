@@ -191,6 +191,30 @@ class DispatchQueueQueryTest {
         return cache;
     }
 
+    @Test
+    void expiredOfferQueryIncludesOffersWithoutAnExpiryFirst() {
+        // D40: offers from before the offer window have no expiry and were never swept.
+        DispatchZone zone = zone("ZONE-D40");
+        Instant now = Instant.now();
+        saveJob(zone, "SWF-D40-NULL", DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE, "courier-1", null);
+        saveJob(zone, "SWF-D40-PAST", DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE, "courier-2", null);
+        saveJob(zone, "SWF-D40-FUTURE", DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE, "courier-3", null);
+        saveJob(zone, "SWF-D40-ACCEPTED", DispatchStatus.ACCEPTED, "courier-4", null);
+        setExpiry("SWF-D40-PAST", now.minus(5, ChronoUnit.MINUTES));
+        setExpiry("SWF-D40-FUTURE", now.plus(1, ChronoUnit.MINUTES));
+        setExpiry("SWF-D40-ACCEPTED", null);
+
+        assertThat(jobRepository.findExpiredOffers(now, PageRequest.of(0, 50)))
+                .extracting(DispatchJob::getTrackingNumber)
+                .containsExactly("SWF-D40-NULL", "SWF-D40-PAST");
+    }
+
+    private void setExpiry(String trackingNumber, Instant expiresAt) {
+        DispatchJob job = jobRepository.findByTrackingNumber(trackingNumber).orElseThrow();
+        job.setOfferExpiresAt(expiresAt);
+        jobRepository.save(job);
+    }
+
     private DispatchZone zone(String code) {
         DispatchZone zone = new DispatchZone();
         zone.setZoneCode(code);

@@ -86,10 +86,7 @@ public class AutoDispatchEngine {
     /** @return the number of offers that expired */
     public int sweepExpiredOffers() {
         Instant now = Instant.now();
-        List<UUID> expired = jobRepository.findByStatusIn(
-                        List.of(DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE), PageRequest.of(0, 50))
-                .getContent().stream()
-                .filter(job -> job.getOfferExpiresAt() != null && job.getOfferExpiresAt().isBefore(now))
+        List<UUID> expired = jobRepository.findExpiredOffers(now, PageRequest.of(0, 50)).stream()
                 .map(DispatchJob::getId)
                 .toList();
         int count = 0;
@@ -105,11 +102,15 @@ public class AutoDispatchEngine {
         return count;
     }
 
-    /** Re-checks under the job lock, so an offer accepted in the meantime is left alone. */
+    /**
+     * Re-checks under the job lock, so an offer accepted in the meantime is left alone. An offer without an
+     * expiry counts as expired (D40): every offer made today has a 60 s window, so a missing one is old data that
+     * would otherwise hold its courier out of every candidate list forever.
+     */
     boolean expireOffer(UUID jobId, Instant now) {
         DispatchJob job = jobRepository.findByIdForUpdate(jobId).orElse(null);
         if (job == null || job.getStatus() != DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE
-                || job.getOfferExpiresAt() == null || !job.getOfferExpiresAt().isBefore(now)) {
+                || (job.getOfferExpiresAt() != null && !job.getOfferExpiresAt().isBefore(now))) {
             return false;
         }
         job.setStatus(DispatchStatus.EXPIRED);
