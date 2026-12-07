@@ -304,6 +304,8 @@ E2E_WORKERS=2 \
 
 ## 10. D40: offers without an expiry never expire (found on AWS, 2026-12-07)
 
+**Status: fixed** (backend PR #53: sweep treats a missing expiry as expired, oldest first; migration V6 stamps an expiry on old pending offers).
+
 **Severity: medium.** No data loss, and new offers are not affected. But every courier holding such an offer is
 left out of all dispatcher candidate lists, and nothing ever releases them. Nobody sees why: the dispatcher just gets
 an empty list.
@@ -374,6 +376,8 @@ dispatcher assigns by hand.
 
 ## 11. D41: a dispatcher's cancel never reaches parcel-service (found on AWS, 2026-12-07)
 
+**Status: fixed** (backend PR #52). Root cause was also the binding: parcel-service's queue was bound only to `courier.accepted`, so `dispatch.dispatchjobcancelledevent` never arrived. E2E: "D41: a dispatcher cancel reaches parcel-service".
+
 **Severity: medium.** `POST /api/v1/dispatch/jobs/{id}/cancel` publishes `DISPATCH_CANCELLED` (no courier). tracking-service
 records the parcel as `cancelled`, but parcel-service's `DispatchEventConsumer` drops any dispatch event without a
 `courierId`, so the parcel stays `CREATED`. The customer's parcel list (parcel-service) and tracking then disagree.
@@ -392,6 +396,8 @@ replay changes nothing, and a delivered parcel is left alone. Frontend, optional
 parcel once per load instead of re-picking after each tracking refresh.
 
 ## 12. D42: courier phone numbers in list responses (2026-12-07)
+
+**Status: fixed** (backend PR #54, frontend PR #32). Lists carry no phone; `GET /api/v1/couriers/{id}` keeps it.
 
 **Severity: low.** `GET /api/v1/couriers` (directory) and the dispatch candidate list return every courier's phone to
 dispatchers and admins. Decision: phones are need-to-know, so list responses carry none; a dispatcher or admin sees a

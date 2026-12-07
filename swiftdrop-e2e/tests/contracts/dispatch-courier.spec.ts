@@ -263,12 +263,30 @@ test('courier directory: DISPATCHER/ADMIN only, numeric rating', async () => {
 test('D42: the courier directory list carries no phone numbers', async () => {
   const lists = await Promise.all([dispatcher, admin].map((a) => call('GET', '/api/v1/couriers', { token: a.token, actor: a.name })));
   const phones = lists.flatMap((r) => (data(r) as any[]).map((c) => c.phone ?? c.phoneNumber ?? null)).filter((p) => p != null);
-  // D42 (low): courier-service returns each courier's phone in list responses. Need-to-know: a phone belongs on a
-  // single courier or assignment detail view only. Test couriers get no phone (registration does not copy it), so
-  // the defect shows only where existing couriers have one (the Neon data on AWS); without such data this passes.
-  test.fail(phones.length > 0, 'D42 (low): courier phone numbers in the directory list');
+  // D42 (fixed): phones are need-to-know; only a single courier's entry carries one. Test couriers get no phone
+  // (registration does not copy it), so this bites only where existing couriers have one (the Neon data on AWS).
   for (const r of lists) expect(r.status).toBe(200);
   expect(phones.length, `${phones.length} phone numbers in the list`).toBe(0);
+});
+
+test('D41: a dispatcher cancel reaches parcel-service; a second cancel is refused', async () => {
+  const p = await book(customer, 'd41');
+  const job = await jobFor(dispatcher, p.trackingNumber);
+  const cancel = await call('POST', `/api/v1/dispatch/jobs/${job.id}/cancel?reason=${encodeURIComponent('e2e: D41 test')}`,
+    { token: dispatcher.token, actor: dispatcher.name });
+  expect(cancel.status, show(cancel)).toBe(200);
+  // parcel-service (the customer's own list) used to keep the parcel CREATED while tracking said cancelled.
+  const mine = await until('parcel cancelled in parcel-service', async () => {
+    const r = await call('GET', '/api/v1/parcels/customer/me?size=100', { token: customer.token, actor: customer.name });
+    const list = data(r).content ?? data(r);
+    const it = (list as any[]).find((x) => x.trackingNumber === p.trackingNumber);
+    return String(it?.status ?? '').toLowerCase() === 'cancelled' ? it : undefined;
+  }, 30_000, 1_000);
+  expect(String(mine.status).toLowerCase()).toBe('cancelled');
+  const again = await call('POST', `/api/v1/dispatch/jobs/${job.id}/cancel`, { token: dispatcher.token, actor: dispatcher.name });
+  expect([400, 409], show(again)).toContain(again.status); // already cancelled
+  const t = await call('GET', `/api/v1/tracking/public/${p.trackingNumber}`);
+  expect(String(data(t)?.currentStatus ?? data(t)?.status ?? '').toLowerCase(), show(t)).toContain('cancel');
 });
 
 test('courier /me and availability: couriers only; idle location is not stored', async () => {
