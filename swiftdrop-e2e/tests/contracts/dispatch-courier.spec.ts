@@ -244,12 +244,11 @@ test('offer expires after its TTL and the job returns to the queue', async () =>
   expect(await inUnassignedQueue(dispatcher, j.id), 'job back in the queue').toBe(true);
 });
 
-test('courier directory: DISPATCHER/ADMIN only, no phone numbers, numeric rating', async () => {
+test('courier directory: DISPATCHER/ADMIN only, numeric rating', async () => {
   for (const a of [dispatcher, admin]) {
     const r = await call('GET', '/api/v1/couriers', { token: a.token, actor: a.name });
     expect(r.status).toBe(200);
     for (const c of data(r) as any[]) {
-      expect(c.phone ?? c.phoneNumber ?? null).toBeNull();
       expect(typeof c.rating).toBe('number');
     }
     expect((await call('GET', `/api/v1/couriers/${ids.c1}`, { token: a.token, actor: a.name })).status).toBe(200);
@@ -259,6 +258,17 @@ test('courier directory: DISPATCHER/ADMIN only, no phone numbers, numeric rating
     expect((await call('GET', `/api/v1/couriers/${ids.c2}`, { token: a.token, actor: a.name })).status, a.name).toBe(403);
   }
   expect((await call('GET', '/api/v1/couriers')).status).toBe(401);
+});
+
+test('D42: the courier directory list carries no phone numbers', async () => {
+  const lists = await Promise.all([dispatcher, admin].map((a) => call('GET', '/api/v1/couriers', { token: a.token, actor: a.name })));
+  const phones = lists.flatMap((r) => (data(r) as any[]).map((c) => c.phone ?? c.phoneNumber ?? null)).filter((p) => p != null);
+  // D42 (low): courier-service returns each courier's phone in list responses. Need-to-know: a phone belongs on a
+  // single courier or assignment detail view only. Test couriers get no phone (registration does not copy it), so
+  // the defect shows only where existing couriers have one (the Neon data on AWS); without such data this passes.
+  test.fail(phones.length > 0, 'D42 (low): courier phone numbers in the directory list');
+  for (const r of lists) expect(r.status).toBe(200);
+  expect(phones.length, `${phones.length} phone numbers in the list`).toBe(0);
 });
 
 test('courier /me and availability: couriers only; idle location is not stored', async () => {

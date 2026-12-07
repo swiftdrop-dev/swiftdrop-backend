@@ -371,3 +371,38 @@ Default stays on, so nothing changes unless the value is set. Turning it back on
 **Without the change:** auto-dispatch never touches a booking without a pickup pin (the booking UI sends one only
 when the customer drops it). For the viva, book without a pickup pin and keep no old pinned jobs open, and the
 dispatcher assigns by hand.
+
+## 11. D41: a dispatcher's cancel never reaches parcel-service (found on AWS, 2026-12-07)
+
+**Severity: medium.** `POST /api/v1/dispatch/jobs/{id}/cancel` publishes `DISPATCH_CANCELLED` (no courier). tracking-service
+records the parcel as `cancelled`, but parcel-service's `DispatchEventConsumer` drops any dispatch event without a
+`courierId`, so the parcel stays `CREATED`. The customer's parcel list (parcel-service) and tracking then disagree.
+
+Seen on AWS after the approved cleanup: five of qa2.customer's smoke bookings are `CREATED` in parcel-service and
+`cancelled` in tracking. The customer dashboard streams the newest active parcel, learns from tracking that it is
+cancelled, moves to the next one, and so opens and drops one live stream per parcel within a second. tracking-service
+notices a dropped stream only at its next heartbeat (up to ~40 s through the gateway), so a reload inside that window
+gets `429 Too Many Requests` (5 streams per user) and live tracking does not start. The five parcels were left as they
+are (operator decision); a newer active booking puts the dashboard on that one.
+
+**Backend fix (not made):** parcel-service applies `DISPATCH_CANCELLED` without a courier: the parcel moves to
+`CANCELLED` unless it is already terminal (idempotent, same outbox/tracking event as any other cancellation).
+Test: `DispatchEventConsumerTest`, a `DISPATCH_CANCELLED` event without `courierId` cancels a `CREATED` parcel, a
+replay changes nothing, and a delivered parcel is left alone. Frontend, optional: the dashboard picks its active
+parcel once per load instead of re-picking after each tracking refresh.
+
+## 12. D42: courier phone numbers in list responses (2026-12-07)
+
+**Severity: low.** `GET /api/v1/couriers` (directory) and the dispatch candidate list return every courier's phone to
+dispatchers and admins. Decision: phones are need-to-know, so list responses carry none; a dispatcher or admin sees a
+phone only on a single courier or assignment detail view. Fix (not made): drop `phone` from `CourierResponse` in
+lists (a list DTO without it) and from `CourierCandidateResponse`; keep it on `GET /api/v1/couriers/{id}` and the
+assignment detail; check the dispatcher UI still shows the phone where it needs it. The E2E contract "D42: the courier
+directory list carries no phone numbers" is an expected failure until then (it fails only where couriers have a phone).
+
+## 13. Backlog: change-password endpoint
+
+auth-service has no way to change a password: on AWS, qa2.admin's password was rotated with an audited SQL update
+of the BCrypt hash plus `token_version + 1` (deployment log). Add `POST /api/v1/auth/password` (signed-in user;
+current password + new password, same strength rules as registration) that stores the new hash and calls
+`User.revokeIssuedTokens()`, so every token issued before the change stops working; plus an admin reset that does the same.
