@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { API_URL, BASE_URL } from '../../src/env';
+import { SEED_PASSWORD, seedEmail } from '../../src/actors';
 
 /** Collects console errors and failed or cross-origin API calls while a page is used. */
 function watch(page: Page) {
@@ -34,8 +35,8 @@ test('frontend loads with no console errors or failed requests', async ({ page }
 test('customer signs in through the UI and the app calls the gateway on its own origin', async ({ page }) => {
   const w = watch(page);
   await page.goto('/login');
-  await page.locator('#login-email').fill('customer@demo.com');
-  await page.locator('#login-password').fill('demo1234');
+  await page.locator('#login-email').fill(seedEmail('customer'));
+  await page.locator('#login-password').fill(SEED_PASSWORD);
   // Listen before signing in: the dashboard may call the API before the URL check returns.
   const parcels = page.waitForResponse((r) => new URL(r.url()).pathname.startsWith('/api/v1/parcels'), { timeout: 30_000 });
   await page.locator('button[type="submit"]').click();
