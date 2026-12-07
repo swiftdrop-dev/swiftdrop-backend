@@ -6,6 +6,7 @@ import com.swiftdrop.parcel.config.RabbitMqConfig;
 import com.swiftdrop.parcel.entity.Parcel;
 import com.swiftdrop.parcel.event.ParcelBookedApplicationEvent;
 import com.swiftdrop.parcel.repository.ParcelRepository;
+import com.swiftdrop.parcel.service.DispatchCancellationService;
 import com.swiftdrop.parcel.service.OutboxEventService;
 import com.swiftdrop.parcel.service.ParcelAssignmentService;
 import org.slf4j.Logger;
@@ -34,12 +35,15 @@ public class DispatchEventConsumer {
     private final OutboxEventService outboxEventService;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher applicationEventPublisher;
+    private final DispatchCancellationService dispatchCancellationService;
 
     public DispatchEventConsumer(ParcelAssignmentService parcelAssignmentService,
                                  ParcelRepository parcelRepository,
                                  OutboxEventService outboxEventService,
                                  ObjectMapper objectMapper,
-                                 ApplicationEventPublisher applicationEventPublisher) {
+                                 ApplicationEventPublisher applicationEventPublisher,
+                                 DispatchCancellationService dispatchCancellationService) {
+        this.dispatchCancellationService = dispatchCancellationService;
         this.parcelAssignmentService = parcelAssignmentService;
         this.parcelRepository = parcelRepository;
         this.outboxEventService = outboxEventService;
@@ -86,6 +90,11 @@ public class DispatchEventConsumer {
         String rawParcelId = getString(payload, "parcelId");
         String courierId = getString(payload, "courierId");
         String trackingNumber = getString(payload, "trackingNumber");
+
+        if ("DISPATCH_CANCELLED".equalsIgnoreCase(getString(payload, "eventType"))) {
+            handleCancellation(payload, rawParcelId, trackingNumber);
+            return;
+        }
 
         if (courierId == null || courierId.isBlank()) {
             log.warn("Dispatch event missing courierId: {}", payload);
@@ -153,6 +162,24 @@ public class DispatchEventConsumer {
                 }
             }
         }
+    }
+
+    /** D41: a dispatcher's cancellation carries no courier; the parcel is cancelled unless already terminal. */
+    private void handleCancellation(Map<String, Object> payload, String rawParcelId, String trackingNumber) {
+        Parcel parcel = null;
+        if (rawParcelId != null && !rawParcelId.isBlank()) {
+            parcel = parcelRepository.findById(rawParcelId).orElse(null);
+        }
+        if (parcel == null && trackingNumber != null && !trackingNumber.isBlank()) {
+            parcel = parcelRepository.findByTrackingNumber(trackingNumber).orElse(null);
+        }
+        if (parcel == null) {
+            throw new AmqpRejectAndDontRequeueException(
+                    "Parcel not found for dispatch cancellation: parcelId=" + rawParcelId + ", tracking=" + trackingNumber);
+        }
+        boolean changed = dispatchCancellationService.cancel(parcel.getId(), getString(payload, "eventId"),
+                getString(payload, "reason"));
+        log.info("Dispatch cancellation for parcelId={}: {}", parcel.getId(), changed ? "cancelled" : "already terminal");
     }
 
     private String getString(Map<String, Object> map, String key) {
