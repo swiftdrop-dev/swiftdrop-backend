@@ -9,7 +9,14 @@ function watch(page: Page) {
   const apiOrigins = new Set<string>();
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`));
-  page.on('requestfailed', (r) => failed.push(`${r.method()} ${r.url()} ${r.failure()?.errorText}`));
+  page.on('requestfailed', (r) => {
+    const error = r.failure()?.errorText;
+    // net::ERR_ABORTED is the browser cancelling its own request: leaving /login aborts the Google
+    // sign-in button's font and telemetry loads, and the dashboard cancels tracking fetches and SSE
+    // streams when it re-renders. No server refused anything. Every other net:: error still fails,
+    // and so does every 4xx/5xx response (below).
+    if (error !== 'net::ERR_ABORTED') failed.push(`${r.method()} ${r.url()} ${error}`);
+  });
   page.on('response', (r) => {
     const url = new URL(r.url());
     if (url.pathname.startsWith('/api/')) {
