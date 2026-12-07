@@ -83,7 +83,7 @@ public class CourierService {
 
     public java.util.List<CourierResponse> getAllCouriers() {
         return courierRepository.findAll().stream()
-                .map(this::toResponse)
+                .map(this::toListEntry)
                 .toList();
     }
 
@@ -92,6 +92,13 @@ public class CourierService {
         long total = all.size();
         long available = all.stream().filter(c -> Boolean.TRUE.equals(c.getAvailable())).count();
         return java.util.Map.of("totalCouriers", total, "availableCouriers", available);
+    }
+
+    /** Directory list entry: no phone (D42, need-to-know); a single courier's entry has it. */
+    private CourierResponse toListEntry(Courier courier) {
+        CourierResponse full = toResponse(courier);
+        return new CourierResponse(full.id(), full.name(), full.vehicleType(), full.vehiclePlate(), full.rating(),
+                full.available(), full.deliveriesToday(), full.totalDeliveries(), full.userId(), null);
     }
 
     private CourierResponse toResponse(Courier courier) {

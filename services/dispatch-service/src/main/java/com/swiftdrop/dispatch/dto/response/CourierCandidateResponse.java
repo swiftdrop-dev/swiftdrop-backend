@@ -8,6 +8,8 @@ public class CourierCandidateResponse {
 
     private String courierId;
     private String courierName;
+    /** Always absent in candidate lists (D42); kept for API compatibility. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     private String courierPhone;
     /** Directory vehicle type, for example MOTORCYCLE or THREE_WHEEL. */
     private String vehicleType;

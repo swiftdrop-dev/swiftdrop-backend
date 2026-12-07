@@ -94,6 +94,27 @@ class CourierCandidateServiceTest {
     }
 
     @Test
+    void candidateListsCarryNoPhoneNumbers_D42() throws Exception {
+        when(directory.listCouriers()).thenReturn(List.of(
+                new CourierSnapshot("cou_near", true, NEAR, "Near Courier", "+94771234567", "MOTORCYCLE", 4.5)));
+        when(jobRepository.findByStatusIn(any())).thenReturn(new ArrayList<>());
+        CourierStatusCache located = new CourierStatusCache();
+        located.setCourierId(NEAR);
+        located.setCourierPhone("+94771234567");
+        located.setCurrentLatitude(new BigDecimal("6.9300000"));
+        located.setCurrentLongitude(new BigDecimal("79.8600000"));
+        located.setLastLocationUpdatedAt(Instant.now().minus(2, ChronoUnit.MINUTES));
+        when(cacheRepository.findAllById(anyIterable())).thenReturn(List.of(located));
+
+        List<CourierCandidateResponse> candidates = service.findCandidates(job, null);
+
+        assertThat(candidates).extracting(CourierCandidateResponse::getCourierId).containsExactly(NEAR);
+        assertThat(candidates.get(0).getCourierPhone()).isNull();
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().writeValueAsString(candidates))
+                .doesNotContain("courierPhone").doesNotContain("+9477");
+    }
+
+    @Test
     void excludesCouriersAlreadyOfferedThisJobAndTooSmallVehicles() {
         DispatchAssignment declined = new DispatchAssignment();
         declined.setCourierId(NEAR);

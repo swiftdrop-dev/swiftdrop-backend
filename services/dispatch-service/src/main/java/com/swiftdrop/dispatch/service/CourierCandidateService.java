@@ -165,7 +165,7 @@ public class CourierCandidateService {
             CourierCandidateResponse candidate = new CourierCandidateResponse(
                     courierId,
                     courier.name(),
-                    courier.phone(),
+                    null, // D42: no phone numbers in candidate lists (need-to-know)
                     courier.vehicleType(),
                     distance,
                     activeLoad,

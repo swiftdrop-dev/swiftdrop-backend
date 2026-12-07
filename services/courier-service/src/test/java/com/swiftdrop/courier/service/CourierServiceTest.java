@@ -58,6 +58,21 @@ class CourierServiceTest {
     }
 
     @Test
+    void directoryListCarriesNoPhoneNumbers_D42() {
+        Courier courier = new Courier("cou_001", "Nimal Senanayake", "nimal@example.com",
+                "076-9876543", "MOTORCYCLE", "ABC-1234", new BigDecimal("4.80"), true, 3, 120);
+        courier.setUserId("42c7e74e-3bf3-45fb-8423-6818000b32bf");
+        when(courierRepository.findAll()).thenReturn(java.util.List.of(courier));
+
+        var list = courierService.getAllCouriers();
+
+        assertEquals(1, list.size());
+        assertEquals("cou_001", list.get(0).id());
+        assertEquals("42c7e74e-3bf3-45fb-8423-6818000b32bf", list.get(0).userId());
+        org.junit.jupiter.api.Assertions.assertNull(list.get(0).phone());
+    }
+
+    @Test
     void throwsNotFoundWhenCourierDoesNotExist() {
         when(courierRepository.findById("missing")).thenReturn(Optional.empty());
         when(courierRepository.findByUserId("missing")).thenReturn(Optional.empty());
