@@ -1,4 +1,4 @@
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM eclipse-temurin:25-jdk-alpine AS builder
 WORKDIR /workspace
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
@@ -26,7 +26,7 @@ public final class HttpProbe {
 EOF
 RUN javac -d /opt/http-probe /tmp/HttpProbe.java && rm /tmp/HttpProbe.java
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
 RUN addgroup -g 1000 -S spring && adduser -u 1000 -S -G spring spring
 COPY --from=builder /opt/http-probe /opt/http-probe
