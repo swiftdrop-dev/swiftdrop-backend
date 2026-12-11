@@ -21,7 +21,7 @@ jobs:
       run:
         working-directory: swiftdrop-e2e
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check out the frontend next to the backend (compose builds it from ../swiftdrop-frontend)
         working-directory: .
         env:
@@ -31,7 +31,7 @@ jobs:
           if git ls-remote --exit-code --heads "$repo" "$BRANCH" >/dev/null; then ref="$BRANCH"; else ref=main; fi
           echo "frontend: $ref"
           git clone --depth 1 --branch "$ref" "$repo" ../swiftdrop-frontend
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -44,7 +44,7 @@ jobs:
       - name: Stack logs on failure
         if: failure()
         run: docker compose --project-directory .. -f ../docker-compose.yml -f compose.e2e.yml --env-file .env.local logs --no-color --tail=300 > artifacts/stack.log || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: e2e-evidence
