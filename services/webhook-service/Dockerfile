@@ -1,4 +1,4 @@
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 WORKDIR /build
 ENV MAVEN_OPTS="-Xms32m -Xmx256m"
 COPY pom.xml .
@@ -26,7 +26,7 @@ public final class HttpProbe {
 PROBE
 RUN javac -d /opt/http-probe /tmp/HttpProbe.java && rm /tmp/HttpProbe.java
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
 RUN addgroup -g 1000 -S spring && adduser -u 1000 -S -G spring spring
 COPY --from=build /opt/http-probe /opt/http-probe
