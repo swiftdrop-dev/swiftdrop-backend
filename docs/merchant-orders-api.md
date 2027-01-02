@@ -26,6 +26,7 @@ order instead of booking a second parcel.
 | `size` | no | `STANDARD` by default. |
 | `description`, `declaredValue`, `fragile`, `specialInstructions` | no | |
 | `paymentMethod` | no | `COD` by default. |
+| `codAmount` | no | Cash (LKR) the courier collects from the recipient for you, up to 1,000,000 with 2 decimals. Only with `paymentMethod` `COD`. See [cash-on-delivery.md](cash-on-delivery.md). |
 
 Nothing is filled in for you: a missing name, phone or address is refused, never replaced with a placeholder.
 

@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Arrays;
 
 @Service
 public class OtpChallengeWriter {
@@ -90,10 +91,10 @@ public class OtpChallengeWriter {
             return prepared;
         } finally {
             if (codeHash != null) {
-                java.util.Arrays.fill(codeHash, (byte) 0);
+                Arrays.fill(codeHash, (byte) 0);
             }
             if (!handedOff) {
-                java.util.Arrays.fill(code, '\0');
+                Arrays.fill(code, '\0');
             }
         }
     }
@@ -139,7 +140,7 @@ public class OtpChallengeWriter {
             matches = cryptography.matches(expectedHash, challenge.getId(), challenge.getParcelId(),
                     challenge.getAssignmentId(), challenge.getCourierId(), candidateCode);
         } finally {
-            java.util.Arrays.fill(expectedHash, (byte) 0);
+            Arrays.fill(expectedHash, (byte) 0);
         }
         if (!matches) {
             challenge.recordIncorrectAttempt(now);

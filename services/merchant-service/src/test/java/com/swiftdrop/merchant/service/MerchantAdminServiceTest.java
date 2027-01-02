@@ -42,9 +42,6 @@ class MerchantAdminServiceTest {
     private MerchantAuditLogRepository auditLogRepository;
 
     @Mock
-    private MerchantCredentialService credentialService;
-
-    @Mock
     private OutboxEventService outboxEventService;
 
     @Spy
@@ -66,7 +63,7 @@ class MerchantAdminServiceTest {
     }
 
     @Test
-    @DisplayName("Should approve merchant in SUBMITTED status and generate initial API key and outbox event")
+    @DisplayName("Should approve merchant in SUBMITTED status and publish an outbox event")
     void testApproveMerchant_Success() {
         Merchant merchant = new Merchant();
         merchant.setId(merchantId);
@@ -84,7 +81,6 @@ class MerchantAdminServiceTest {
         assertThat(response.getPricingTier()).isEqualTo(PricingTier.GOLD);
         assertThat(response.getApprovedBy()).isEqualTo(adminId);
 
-        verify(credentialService).generateApiKey(eq(merchantId), any());
         verify(outboxEventService).publishEvent(eq("Merchant"), eq(merchantId.toString()), eq("MerchantApprovedEvent"), any());
     }
 

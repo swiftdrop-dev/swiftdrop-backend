@@ -88,6 +88,10 @@ public class MerchantOrder {
     @Column(name = "payment_method", nullable = false, length = 50)
     private String paymentMethod = "COD";
 
+    /** Cash to collect from the recipient for the merchant; null when there is none. */
+    @Column(name = "cod_amount", precision = 12, scale = 2)
+    private BigDecimal codAmount;
+
     @Column(name = "delivery_fee", nullable = false, precision = 12, scale = 2)
     private BigDecimal deliveryFee = BigDecimal.ZERO;
 
@@ -134,6 +138,14 @@ public class MerchantOrder {
     }
 
     // Getters and setters
+    public BigDecimal getCodAmount() {
+        return codAmount;
+    }
+
+    public void setCodAmount(BigDecimal codAmount) {
+        this.codAmount = codAmount;
+    }
+
     public UUID getId() {
         return id;
     }

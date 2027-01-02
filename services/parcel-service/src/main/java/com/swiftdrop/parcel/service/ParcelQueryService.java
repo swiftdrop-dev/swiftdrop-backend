@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.Objects;
 
 @Service
 @Transactional(readOnly = true)
@@ -58,7 +59,7 @@ public class ParcelQueryService {
                 .collect(Collectors.toMap(Parcel::getId, Function.identity()));
         List<ParcelDeliveryResponse> content = assignments.stream()
                 .map(assignment -> parcelsById.get(assignment.getParcelId()))
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .map(this::toDeliveryResponse)
                 .toList();
         return new ParcelPageResponse<>(content, page, size, assignmentPage.hasNext());
@@ -73,7 +74,7 @@ public class ParcelQueryService {
                 page, size, parcelPage.hasNext());
     }
 
-    public java.util.List<ParcelAssignmentHistoryResponse> getAssignmentHistory(String parcelId) {
+    public List<ParcelAssignmentHistoryResponse> getAssignmentHistory(String parcelId) {
         if (!parcelRepository.existsById(parcelId)) {
             throw new ParcelNotFoundException(parcelId);
         }

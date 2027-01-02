@@ -2,7 +2,6 @@ package com.swiftdrop.merchant.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.swiftdrop.merchant.dto.request.GenerateApiKeyRequest;
 import com.swiftdrop.merchant.dto.response.MerchantAuditLogResponse;
 import com.swiftdrop.merchant.dto.response.MerchantDocumentResponse;
 import com.swiftdrop.merchant.dto.response.MerchantResponse;
@@ -35,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.HashMap;
 
 @Service
 public class MerchantAdminService {
@@ -44,7 +44,6 @@ public class MerchantAdminService {
     private final MerchantRepository merchantRepository;
     private final MerchantDocumentRepository documentRepository;
     private final MerchantAuditLogRepository auditLogRepository;
-    private final MerchantCredentialService credentialService;
     private final OutboxEventService outboxEventService;
     private final MerchantMapper merchantMapper;
     private final ObjectMapper objectMapper;
@@ -52,14 +51,12 @@ public class MerchantAdminService {
     public MerchantAdminService(MerchantRepository merchantRepository,
                                 MerchantDocumentRepository documentRepository,
                                 MerchantAuditLogRepository auditLogRepository,
-                                MerchantCredentialService credentialService,
                                 OutboxEventService outboxEventService,
                                 MerchantMapper merchantMapper,
                                 ObjectMapper objectMapper) {
         this.merchantRepository = merchantRepository;
         this.documentRepository = documentRepository;
         this.auditLogRepository = auditLogRepository;
-        this.credentialService = credentialService;
         this.outboxEventService = outboxEventService;
         this.merchantMapper = merchantMapper;
         this.objectMapper = objectMapper;
@@ -110,12 +107,7 @@ public class MerchantAdminService {
 
         Merchant saved = merchantRepository.save(merchant);
 
-        // Generate default API key for approved merchant
-        GenerateApiKeyRequest keyRequest = new GenerateApiKeyRequest();
-        keyRequest.setLabel("Default Production Key");
-        keyRequest.setEnvironment("PRODUCTION");
-        keyRequest.setScopes("parcels:create,parcels:read,tracking:read");
-        credentialService.generateApiKey(saved.getId(), keyRequest);
+        // No API key is made here: a key is shown only once, to whoever creates it, so the merchant generates it.
 
         // Publish Outbox Event
         outboxEventService.publishEvent(
@@ -163,7 +155,7 @@ public class MerchantAdminService {
                 "MerchantRejectedEvent",
                 toJson(Map.of(
                         "merchantId", saved.getId(),
-                        "userId", saved.getUserId() != null ? saved.getUserId() : UUID.randomUUID(),
+                        "userId", saved.getUserId(),
                         "businessName", saved.getBusinessName() != null ? saved.getBusinessName() : "",
                         "rejectionReason", merchant.getRejectionReason() != null ? merchant.getRejectionReason() : ""
                 ))
@@ -246,7 +238,7 @@ public class MerchantAdminService {
 
     @Transactional(readOnly = true)
     public Map<String, Long> getDashboardSummary() {
-        Map<String, Long> summary = new java.util.HashMap<>();
+        Map<String, Long> summary = new HashMap<>();
         summary.put("totalMerchants", merchantRepository.count());
         summary.put("pendingApplications", merchantRepository.countByStatusIn(
                 List.of(MerchantStatus.SUBMITTED, MerchantStatus.UNDER_REVIEW)));
@@ -266,7 +258,8 @@ public class MerchantAdminService {
         try {
             return objectMapper.writeValueAsString(obj);
         } catch (JsonProcessingException e) {
-            return "{}";
+            // Roll back rather than publish an empty event or keep an empty audit record.
+            throw new IllegalStateException("Could not serialize merchant data", e);
         }
     }
 }

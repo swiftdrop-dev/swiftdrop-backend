@@ -118,9 +118,9 @@ class ParcelPostgresIntegrationTest {
     void migrationsV1ThroughV4ApplyToNonemptyLegacySchemaAndEnforceConstraints() {
         assertEquals(List.of("1", "2", "3", "4"), jdbc.queryForList(
                 "select version from public.flyway_schema_history "
-                        + "where success = true and version <> '0' order by installed_rank", String.class));
+                        + "where success = true and version in ('1', '2', '3', '4') order by installed_rank", String.class));
         assertEquals(4, jdbc.queryForObject(
-                "select count(*) from public.flyway_schema_history where success = true and version <> '0'",
+                "select count(*) from public.flyway_schema_history where success = true and version in ('1', '2', '3', '4')",
                 Integer.class));
         assertEquals(1, jdbc.queryForObject(
                 "select count(*) from public.parcels where id = 'pg_legacy_seed'", Integer.class));

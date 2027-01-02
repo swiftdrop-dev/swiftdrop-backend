@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 import java.util.Collection;
 import java.util.List;
+import java.time.Instant;
 
 public interface ParcelRepository extends JpaRepository<Parcel, String> {
 
@@ -26,7 +27,7 @@ public interface ParcelRepository extends JpaRepository<Parcel, String> {
 
     Page<Parcel> findBySenderIdOrderByCreatedAtDesc(String senderId, Pageable pageable);
 
-    Page<Parcel> findBySenderIdAndStatusOrderByCreatedAtDesc(String senderId, String status, Pageable pageable);
+    Page<Parcel> findBySenderIdAndStatusIgnoreCaseOrderByCreatedAtDesc(String senderId, String status, Pageable pageable);
 
     Optional<Parcel> findByIdAndSenderId(String id, String senderId);
 
@@ -52,11 +53,11 @@ public interface ParcelRepository extends JpaRepository<Parcel, String> {
     @Query("SELECT p.status, count(p) FROM Parcel p GROUP BY p.status")
     List<Object[]> countByStatusGroup();
 
-    @Query("SELECT COALESCE(SUM(p.totalFee), 0) FROM Parcel p WHERE p.status <> 'cancelled'")
+    @Query("SELECT COALESCE(SUM(p.totalFee), 0) FROM Parcel p WHERE LOWER(p.status) <> 'cancelled'")
     Double sumTotalRevenue();
 
     @Query("SELECT p FROM Parcel p WHERE p.createdAt >= :since ORDER BY p.createdAt ASC")
-    List<Parcel> findParcelsCreatedSince(@Param("since") java.time.Instant since);
+    List<Parcel> findParcelsCreatedSince(@Param("since") Instant since);
 
     @Query("SELECT p.createdAt, p.deliveredAt, p.updatedAt FROM Parcel p WHERE LOWER(p.status) = 'delivered' AND p.createdAt IS NOT NULL")
     List<Object[]> findDeliveredDurations();

@@ -41,7 +41,7 @@ public class WebhookRetryScheduler {
 
         Instant now = Instant.now();
         List<UUID> candidateIds = deliveryRepository.findRetryCandidateIds(
-                WebhookDeliveryStatus.RETRYING, now);
+                List.of(WebhookDeliveryStatus.PENDING, WebhookDeliveryStatus.RETRYING), now);
 
         if (candidateIds.isEmpty()) {
             return;

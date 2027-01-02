@@ -1,5 +1,9 @@
 package com.swiftdrop.merchant.service;
 
+import org.springframework.amqp.AmqpAuthenticationException;
+import org.springframework.amqp.AmqpTimeoutException;
+import org.springframework.amqp.AmqpIOException;
+import org.springframework.amqp.AmqpConnectException;
 import com.swiftdrop.merchant.config.RabbitMqConfig;
 import com.swiftdrop.merchant.entity.OutboxEvent;
 import com.swiftdrop.merchant.entity.enums.OutboxStatus;
@@ -79,6 +83,13 @@ public class OutboxPublisherWorker {
                 event.setPublishedAt(Instant.now());
                 event.setLastError(null);
                 log.info("Published outbox event [id={}, type={}, routingKey={}]", event.getId(), event.getEventType(), routingKey);
+            } catch (AmqpConnectException | AmqpIOException | AmqpTimeoutException | AmqpAuthenticationException ex) {
+                // The broker is unreachable, which says nothing about this event: keep it pending without using up
+                // its retries, or an outage longer than MAX_RETRIES cycles would drop events for good.
+                event.setLastError(ex.getMessage());
+                log.warn("Message broker unavailable; outbox event [id={}] stays pending: {}", event.getId(), ex.getMessage());
+                outboxEventRepository.saveAll(pending);
+                return false;
             } catch (Exception ex) {
                 int retries = (event.getRetryCount() != null ? event.getRetryCount() : 0) + 1;
                 event.setRetryCount(retries);

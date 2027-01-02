@@ -50,6 +50,9 @@ class MerchantWebhookEventConsumerTest {
     @Mock
     private com.swiftdrop.merchant.service.MerchantOrderStatusSync orderStatusSync;
 
+    @Mock
+    private com.swiftdrop.merchant.service.CodService codService;
+
     @InjectMocks
     private MerchantWebhookEventConsumer consumer;
 
@@ -97,7 +100,7 @@ class MerchantWebhookEventConsumerTest {
         consumer.handleLifecycleEvent(message);
 
         verify(deliveryRepository).saveAndFlush(any(WebhookDelivery.class));
-        verify(dispatcherService).executeDelivery(any(WebhookDelivery.class));
+        verify(dispatcherService).dispatch(any());
     }
 
     @Test
@@ -126,7 +129,7 @@ class MerchantWebhookEventConsumerTest {
 
         verify(merchantRepository).findByUserId(merchantUserId);
         verify(deliveryRepository).saveAndFlush(any(WebhookDelivery.class));
-        verify(dispatcherService).executeDelivery(any(WebhookDelivery.class));
+        verify(dispatcherService).dispatch(any());
     }
 
     @Test

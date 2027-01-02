@@ -15,6 +15,13 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Date;
+import java.util.UUID;
+import javax.crypto.SecretKey;
 
 @Component
 public class ParcelServiceClient {
@@ -40,16 +47,16 @@ public class ParcelServiceClient {
     }
 
     private String generateServiceToken(String senderId) {
-        java.time.Instant now = java.time.Instant.now();
-        javax.crypto.SecretKey key = io.jsonwebtoken.security.Keys.hmacShaKeyFor(jwtSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        return io.jsonwebtoken.Jwts.builder()
-                .subject(senderId != null ? senderId : java.util.UUID.randomUUID().toString())
+        Instant now = Instant.now();
+        SecretKey key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+        return Jwts.builder()
+                .subject(senderId != null ? senderId : UUID.randomUUID().toString())
                 .claim("userId", senderId)
                 .claim("email", "merchant-service@swiftdrop.internal")
                 // A service role, not "merchant": parcel-service only lets customers and merchant-service book (D16).
                 .claim("role", "merchant_service")
-                .issuedAt(java.util.Date.from(now))
-                .expiration(java.util.Date.from(now.plusSeconds(300)))
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(300)))
                 .signWith(key)
                 .compact();
     }
@@ -79,7 +86,8 @@ public class ParcelServiceClient {
             String toZoneCode,
             String recipientEmail,
             GeoPoint pickupPoint,
-            GeoPoint deliveryPoint
+            GeoPoint deliveryPoint,
+            BigDecimal codAmount
     ) {
         Map<String, Object> request = new HashMap<>();
         // D13: pins only when the merchant gave them; never geocoded from the address text.
@@ -100,6 +108,9 @@ public class ParcelServiceClient {
         request.put("parcelSize", parcelSize != null ? parcelSize : "STANDARD");
         request.put("fragile", fragile != null ? fragile : false);
         request.put("paymentMethod", paymentMethod != null ? paymentMethod : "COD");
+        if (codAmount != null) {
+            request.put("codAmount", codAmount);
+        }
         request.put("fromZoneCode", fromZoneCode);
         request.put("toZoneCode", toZoneCode);
         if (recipientEmail != null && !recipientEmail.isBlank()) {

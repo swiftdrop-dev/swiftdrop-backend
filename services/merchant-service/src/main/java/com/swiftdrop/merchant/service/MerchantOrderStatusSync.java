@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Keeps a merchant order's status in step with its parcel (D22), from the parcel.* events merchant-service
@@ -97,7 +98,7 @@ public class MerchantOrderStatusSync {
         return Outcome.UPDATED;
     }
 
-    private static Optional<MerchantOrder> first(String key, java.util.function.Function<String, List<MerchantOrder>> lookup) {
+    private static Optional<MerchantOrder> first(String key, Function<String, List<MerchantOrder>> lookup) {
         if (key == null || key.isBlank()) return Optional.empty();
         List<MerchantOrder> orders = lookup.apply(key.trim());
         return orders.isEmpty() ? Optional.empty() : Optional.of(orders.get(0));

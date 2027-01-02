@@ -29,6 +29,7 @@ public class WebhookDispatcherService {
 
     private static final Logger log = LoggerFactory.getLogger(WebhookDispatcherService.class);
     private static final int MAX_RESPONSE_LENGTH = 1000;
+    private static final int MAX_RESPONSE_BYTES = 8 * 1024;
 
     // Exponential backoff intervals in seconds: 30s, 120s (2m), 600s (10m), 1800s (30m), 3600s (1h)
     private static final long[] BACKOFF_SECONDS = {30L, 120L, 600L, 1800L, 3600L};
@@ -72,7 +73,7 @@ public class WebhookDispatcherService {
         return updated > 0;
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW) // also called after another transaction has committed
     public WebhookDelivery dispatch(UUID deliveryId) {
         boolean claimed = claimForDispatch(deliveryId, List.of(WebhookDeliveryStatus.PENDING, WebhookDeliveryStatus.RETRYING));
         if (!claimed) {
@@ -139,7 +140,8 @@ public class WebhookDispatcherService {
         String errorMessage = null;
 
         try {
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = httpClient.send(request,
+                    info -> new LimitedBodySubscriber(MAX_RESPONSE_BYTES, requestTimeout));
             statusCode = response.statusCode();
             responseBody = truncate(response.body(), MAX_RESPONSE_LENGTH);
 

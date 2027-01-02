@@ -5,7 +5,6 @@ import com.swiftdrop.merchant.entity.WebhookDeliveryAttempt;
 import com.swiftdrop.merchant.entity.enums.WebhookDeliveryStatus;
 import com.swiftdrop.merchant.repository.WebhookDeliveryAttemptRepository;
 import com.swiftdrop.merchant.repository.WebhookDeliveryRepository;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -23,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -49,7 +47,7 @@ class WebhookRetrySchedulerTest {
 
         when(deliveryRepository.findStuckDeliveryIds(eq(WebhookDeliveryStatus.PROCESSING), any(Instant.class)))
                 .thenReturn(List.of());
-        when(deliveryRepository.findRetryCandidateIds(eq(WebhookDeliveryStatus.RETRYING), any(Instant.class)))
+        when(deliveryRepository.findRetryCandidateIds(any(), any(Instant.class)))
                 .thenReturn(List.of(id1, id2));
 
         retryScheduler.processPendingRetries();
@@ -72,7 +70,7 @@ class WebhookRetrySchedulerTest {
         stuckDelivery.setClaimedAt(Instant.now().minusSeconds(600));
 
         when(deliveryRepository.findById(stuckId)).thenReturn(Optional.of(stuckDelivery));
-        when(deliveryRepository.findRetryCandidateIds(eq(WebhookDeliveryStatus.RETRYING), any(Instant.class)))
+        when(deliveryRepository.findRetryCandidateIds(any(), any(Instant.class)))
                 .thenReturn(List.of());
 
         retryScheduler.processPendingRetries();
@@ -106,7 +104,7 @@ class WebhookRetrySchedulerTest {
         stuckDelivery.setClaimedAt(Instant.now().minusSeconds(600));
 
         when(deliveryRepository.findById(stuckId)).thenReturn(Optional.of(stuckDelivery));
-        when(deliveryRepository.findRetryCandidateIds(eq(WebhookDeliveryStatus.RETRYING), any(Instant.class)))
+        when(deliveryRepository.findRetryCandidateIds(any(), any(Instant.class)))
                 .thenReturn(List.of());
 
         retryScheduler.processPendingRetries();

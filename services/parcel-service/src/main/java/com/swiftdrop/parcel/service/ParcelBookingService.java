@@ -19,6 +19,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.Locale;
 
 @Service
 public class ParcelBookingService {
@@ -81,6 +82,7 @@ public class ParcelBookingService {
         parcel.setFragile(Boolean.TRUE.equals(request.fragile()));
         parcel.setTotalFee(authoritativeFee(request));
         parcel.setPaymentMethod(request.paymentMethod() != null ? request.paymentMethod() : "COD");
+        parcel.setCodAmount(request.codAmount());
         parcel.setPaymentStatus("UNPAID");
         parcel.setTrackingNumber(trackingNumber);
 
@@ -146,7 +148,7 @@ public class ParcelBookingService {
 
     private static String normalizeEmail(String value) {
         String email = blankToNull(value);
-        return email == null ? null : email.toLowerCase(java.util.Locale.ROOT);
+        return email == null ? null : email.toLowerCase(Locale.ROOT);
     }
 
     private static String blankToNull(String value) {

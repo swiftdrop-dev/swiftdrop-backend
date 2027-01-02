@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.sql.SQLException;
 import java.util.UUID;
+import java.util.Locale;
 
 /** Internal only: callers must provide courier identity obtained from a future trusted auth integration. */
 @Service
@@ -103,12 +104,12 @@ public class DeliveryPhotoProofService {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof ConstraintViolationException violation
                     && violation.getConstraintName() != null
-                    && violation.getConstraintName().toLowerCase(java.util.Locale.ROOT).contains(expectedName)) {
+                    && violation.getConstraintName().toLowerCase(Locale.ROOT).contains(expectedName)) {
                 return true;
             }
             if (cause instanceof SQLException sqlException && "23505".equals(sqlException.getSQLState())
                     && sqlException.getMessage() != null
-                    && sqlException.getMessage().toLowerCase(java.util.Locale.ROOT).contains(expectedName)) {
+                    && sqlException.getMessage().toLowerCase(Locale.ROOT).contains(expectedName)) {
                 return true;
             }
         }

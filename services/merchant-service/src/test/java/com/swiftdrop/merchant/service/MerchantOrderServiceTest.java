@@ -135,7 +135,7 @@ class MerchantOrderServiceTest {
         req.setSize("MD");
         req.setPaymentMethod("COD");
 
-        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new ParcelServiceClient.BookParcelResult("prc_999", "SWF-2026-999", "CREATED", new BigDecimal("450.00")));
 
         when(merchantOrderRepository.save(any(MerchantOrder.class)))
@@ -154,7 +154,7 @@ class MerchantOrderServiceTest {
         assertEquals("prc_999", response.parcelId());
         assertEquals(new BigDecimal("450.00"), response.totalFee());
         verify(parcelServiceClient).bookParcel(eq(approvedMerchant.getUserId().toString()), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), eq("ZONE_WP_COLOMBO"), eq("ZONE_SP_GALLE"), any(), any(), any());
+                any(), any(), any(), any(), eq("ZONE_WP_COLOMBO"), eq("ZONE_SP_GALLE"), any(), any(), any(), any());
         verify(merchantOrderRepository).save(any(MerchantOrder.class));
     }
 
@@ -165,7 +165,7 @@ class MerchantOrderServiceTest {
         req.setMerchantOrderRef("ORD-DOWN");
         withDetails(req);
         req.setWeightKg(BigDecimal.ONE);
-        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(new UpstreamServiceException("Parcel service is unavailable; the order was not created"));
 
         assertThrows(UpstreamServiceException.class,
@@ -206,7 +206,7 @@ class MerchantOrderServiceTest {
         MerchantOrderResponse response = merchantOrderService.createOrder(approvedMerchant, req, "existing-key");
         assertNotNull(response);
         assertEquals("ORD-EXISTING", response.merchantOrderRef());
-        verify(parcelServiceClient, never()).bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(parcelServiceClient, never()).bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -223,7 +223,7 @@ class MerchantOrderServiceTest {
         withDetails(req2);
         req2.setWeightKg(new BigDecimal("2.0"));
 
-        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new ParcelServiceClient.BookParcelResult("prc_1", "SWF-1", "CREATED", new BigDecimal("350.00")))
                 .thenThrow(new UpstreamServiceException("Parcel service is unavailable; the order was not created"));
 
@@ -392,7 +392,7 @@ class MerchantOrderServiceTest {
         MerchantOrderCreateRequest req = withDetails(new MerchantOrderCreateRequest());
         req.setRecipientEmail("alice@example.test");
         req.setWeightKg(BigDecimal.ONE);
-        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new ParcelServiceClient.BookParcelResult("prc_9", "SWF-9", "CREATED", new BigDecimal("350.00")));
         when(merchantOrderRepository.save(any(MerchantOrder.class))).thenAnswer(inv -> {
             MerchantOrder o = inv.getArgument(0);
@@ -408,7 +408,7 @@ class MerchantOrderServiceTest {
                 org.mockito.ArgumentMatchers.eq("Drop St, Galle, Galle 80000"), org.mockito.ArgumentMatchers.eq("Pickup St, Colombo 03, Colombo 00300"),
                 any(), any(), any(), any(), any(),
                 org.mockito.ArgumentMatchers.eq("ZONE_WP_COLOMBO"), org.mockito.ArgumentMatchers.eq("ZONE_SP_GALLE"),
-                org.mockito.ArgumentMatchers.eq("alice@example.test"), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull());
+                org.mockito.ArgumentMatchers.eq("alice@example.test"), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), any());
     }
 
     @Test
@@ -418,7 +418,7 @@ class MerchantOrderServiceTest {
         req.setWeightKg(BigDecimal.ONE);
         req.setPickupAddress(new MerchantOrderAddressRequest("Pickup St", "Colombo 03", "Colombo", null,
                 new BigDecimal("6.9022"), new BigDecimal("79.8612")));
-        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(parcelServiceClient.bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new ParcelServiceClient.BookParcelResult("prc_9", "SWF-9", "CREATED", new BigDecimal("350.00")));
         when(merchantOrderRepository.save(any(MerchantOrder.class))).thenAnswer(inv -> {
             MerchantOrder o = inv.getArgument(0);
@@ -431,7 +431,7 @@ class MerchantOrderServiceTest {
         merchantOrderService.createOrder(approvedMerchant, req, null);
         verify(parcelServiceClient).bookParcel(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 eq(new com.swiftdrop.merchant.client.GeoPoint(new BigDecimal("6.9022"), new BigDecimal("79.8612"))),
-                org.mockito.ArgumentMatchers.isNull());
+                org.mockito.ArgumentMatchers.isNull(), any());
 
         MerchantOrderCreateRequest half = withDetails(new MerchantOrderCreateRequest());
         half.setRecipientEmail("alice@example.test");

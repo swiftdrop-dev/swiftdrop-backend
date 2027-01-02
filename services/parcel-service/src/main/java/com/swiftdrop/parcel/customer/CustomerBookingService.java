@@ -12,6 +12,7 @@ import org.springframework.web.server.ResponseStatusException;
 import jakarta.persistence.criteria.Predicate;
 import java.time.*;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Profile("demo | neon")
 @Service
@@ -23,7 +24,7 @@ public class CustomerBookingService {
     private final PricingPort pricing;
     private final Clock clock;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public CustomerBookingService(CustomerParcelRepository repository, PricingPort pricing) {
         this(repository, pricing, Clock.systemUTC());
     }

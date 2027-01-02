@@ -22,16 +22,17 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
+import com.swiftdrop.parcel.service.ParcelBookingService;
 
 @RestController
 @RequestMapping("/api/v1/parcels")
 public class CustomerParcelController {
 
     private final ParcelRepository parcelRepository;
-    private final com.swiftdrop.parcel.service.ParcelBookingService parcelBookingService;
+    private final ParcelBookingService parcelBookingService;
 
     public CustomerParcelController(ParcelRepository parcelRepository,
-                                  com.swiftdrop.parcel.service.ParcelBookingService parcelBookingService) {
+                                  ParcelBookingService parcelBookingService) {
         this.parcelRepository = parcelRepository;
         this.parcelBookingService = parcelBookingService;
     }
@@ -41,6 +42,9 @@ public class CustomerParcelController {
             @Valid @RequestBody CreateParcelBookingRequest request) {
 
         UserPrincipal booker = CurrentUser.require();
+        if (request.codAmount() != null && !"merchant_service".equals(booker.getRole())) {
+            throw new InvalidRequestException("codAmount is only available on merchant orders");
+        }
         // Only a customer's own account email may receive the delivery OTP; service callers have none (D11).
         String senderEmail = "customer".equals(booker.getRole()) ? booker.getEmail() : null;
         Parcel saved = parcelBookingService.bookParcel(request, booker.getId().toString(), senderEmail);
@@ -66,7 +70,7 @@ public class CustomerParcelController {
         Page<Parcel> resultPage;
 
         if (status != null && !status.isBlank()) {
-            resultPage = parcelRepository.findBySenderIdAndStatusOrderByCreatedAtDesc(senderId, status, pageable);
+            resultPage = parcelRepository.findBySenderIdAndStatusIgnoreCaseOrderByCreatedAtDesc(senderId, status, pageable);
         } else {
             resultPage = parcelRepository.findBySenderIdOrderByCreatedAtDesc(senderId, pageable);
         }

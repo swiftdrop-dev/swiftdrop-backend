@@ -168,7 +168,7 @@ class ParcelDeliveryControllerTest {
         UUID challengeId = UUID.randomUUID();
         UUID photoProofId = UUID.randomUUID();
 
-        when(completionService.complete("prc_001", challengeId, photoProofId, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"))
+        when(completionService.complete("prc_001", challengeId, photoProofId, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", null))
                 .thenReturn(new DeliveryCompletionResult("prc_001", "delivered",
                         Instant.parse("2026-11-22T10:04:00Z")));
 

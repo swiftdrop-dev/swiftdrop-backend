@@ -117,6 +117,25 @@ class DeliveryCompletionTransactionTest {
     }
 
     @Test
+    void aCashOnDeliveryParcelNeedsTheExactCashBeforeItIsDelivered() {
+        Fixture fixture = createFixture("prc_complete_cod", "in_transit", "cou_complete");
+        Parcel parcel = parcelRepository.findById(fixture.parcelId()).orElseThrow();
+        parcel.setCodAmount(new java.math.BigDecimal("2500.00"));
+        parcelRepository.saveAndFlush(parcel);
+
+        for (String wrong : new String[]{null, "2499.99"}) {
+            assertThrows(com.swiftdrop.parcel.exception.InvalidRequestException.class, () -> completionService.complete(
+                    fixture.parcelId(), fixture.challengeId(), fixture.photoProofId(), "cou_complete",
+                    wrong == null ? null : new java.math.BigDecimal(wrong)));
+        }
+        assertEquals("in_transit", parcelRepository.findById(fixture.parcelId()).orElseThrow().getStatus());
+
+        completionService.complete(fixture.parcelId(), fixture.challengeId(), fixture.photoProofId(), "cou_complete",
+                new java.math.BigDecimal("2500"));
+        assertEquals("delivered", parcelRepository.findById(fixture.parcelId()).orElseThrow().getStatus());
+    }
+
+    @Test
     void rejectsWrongCourier() {
         Fixture fixture = createFixture("prc_complete_wrong_courier", "in_transit", "cou_expected");
 

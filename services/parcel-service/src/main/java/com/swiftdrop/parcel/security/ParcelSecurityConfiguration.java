@@ -19,6 +19,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import java.time.Instant;
+import org.springframework.http.HttpMethod;
 
 @Configuration
 @EnableWebSecurity
@@ -57,7 +58,7 @@ public class ParcelSecurityConfiguration {
                         .requestMatchers("/api/v1/parcels/admin/**").hasAnyRole("ADMIN", "DISPATCHER", "STAFF")
                         // D16: customers book their own parcels; merchants book through the merchant order API,
                         // which calls here as merchant-service (role merchant_service, never issued to users).
-                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/parcels", "/api/v1/parcels/")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/parcels", "/api/v1/parcels/")
                             .hasAnyRole("CUSTOMER", "MERCHANT_SERVICE")
                         .anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions

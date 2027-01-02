@@ -20,7 +20,7 @@ class CreateParcelBookingRequestValidationTest {
     private static CreateParcelBookingRequest booking(String pLat, String pLng, String dLat, String dLng) {
         return new CreateParcelBookingRequest("Nimal", "0771234567", "12 Temple Rd, Kandy", "45 Galle Rd, Colombo 03", "Tea",
                 BigDecimal.ONE, "STANDARD", false, "COD", null, null, null, "ZONE_WP_COLOMBO", "ZONE_CP_KANDY", "STANDARD",
-                "nimal@example.test", dec(pLat), dec(pLng), dec(dLat), dec(dLng));
+                "nimal@example.test", dec(pLat), dec(pLng), dec(dLat), dec(dLng), null);
     }
 
     private static BigDecimal dec(String v) {

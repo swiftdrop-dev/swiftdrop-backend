@@ -1,5 +1,7 @@
 package com.swiftdrop.merchant.service;
 
+import com.swiftdrop.merchant.exception.UpstreamServiceException;
+import java.util.Locale;
 import com.swiftdrop.merchant.client.ParcelServiceClient;
 import com.swiftdrop.merchant.client.ServiceZones;
 import com.swiftdrop.merchant.dto.request.BulkMerchantOrderRequest;
@@ -33,6 +35,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import com.swiftdrop.merchant.client.GeoPoint;
 
 @Service
 public class MerchantOrderService {
@@ -55,7 +58,8 @@ public class MerchantOrderService {
         this.parcelServiceClient = parcelServiceClient;
     }
 
-    @Transactional(readOnly = true)
+    // Not read-only: checking an API key records when it was last used.
+    @Transactional
     public Merchant resolveMerchant(String xApiKey, String authorization, UUID currentUserId) {
         String rawApiKey = null;
         if (xApiKey != null && !xApiKey.isBlank()) {
@@ -98,9 +102,12 @@ public class MerchantOrderService {
      * address's district must be a Sri Lankan district (it decides the price and the dispatch zone).
      */
     private static void requireOrderDetails(MerchantOrderCreateRequest request) {
-        java.util.List<String> missing = request.missingRequiredFields();
+        List<String> missing = request.missingRequiredFields();
         if (!missing.isEmpty()) {
             throw new IllegalArgumentException("Missing required order details: " + String.join(", ", missing));
+        }
+        if (request.getCodAmount() != null && !"COD".equals(request.getEffectivePaymentMethod())) {
+            throw new IllegalArgumentException("codAmount needs paymentMethod COD");
         }
         ServiceZones.codeFor("pickupAddress", request.getEffectivePickupDistrict());
         ServiceZones.codeFor("deliveryAddress", request.getEffectiveDeliveryDistrict());
@@ -108,7 +115,7 @@ public class MerchantOrderService {
         requirePinInSriLanka("deliveryAddress", request.getDeliveryAddress().point());
     }
 
-    private static void requirePinInSriLanka(String field, com.swiftdrop.merchant.client.GeoPoint point) {
+    private static void requirePinInSriLanka(String field, GeoPoint point) {
         if (point != null && !point.isInSriLanka()) {
             throw new IllegalArgumentException(field + ".latitude and " + field + ".longitude must be given together and lie in "
                     + "Sri Lanka (latitude 5.8 to 10.0, longitude 79.4 to 82.0)");
@@ -129,7 +136,10 @@ public class MerchantOrderService {
         }
     }
 
-    @Transactional
+    /**
+     * Not transactional as a whole: the parcel is booked over HTTP, and no database connection should be held while
+     * waiting for it. The single write at the end runs in its own transaction.
+     */
     public MerchantOrderResponse createOrder(Merchant merchant, MerchantOrderCreateRequest request, String idempotencyKey) {
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             Optional<MerchantOrder> existingByIdempotency = merchantOrderRepository
@@ -168,7 +178,8 @@ public class MerchantOrderService {
                 ServiceZones.codeFor("deliveryAddress", request.getEffectiveDeliveryDistrict()),
                 request.getEffectiveRecipientEmail(),
                 request.getPickupAddress().point(),
-                request.getDeliveryAddress().point()
+                request.getDeliveryAddress().point(),
+                request.getCodAmount()
         );
         // Parcel-service prices the booking with pricing-service; its fee is the authoritative one.
         BigDecimal calculatedFee = bookResult.totalFee();
@@ -177,12 +188,12 @@ public class MerchantOrderService {
         order.setMerchant(merchant);
         order.setMerchantOrderRef(request.getMerchantOrderRef() != null && !request.getMerchantOrderRef().isBlank()
                 ? request.getMerchantOrderRef().trim()
-                : "ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+                : "ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT));
         order.setTrackingNumber(bookResult.trackingNumber());
         order.setParcelId(bookResult.parcelId());
         // Same vocabulary as the status updates that follow (D22); a new booking has not started yet.
         order.setStatus(MerchantOrderStatusSync.orderStatusFor(bookResult.status(), null).orElse("PENDING"));
-        order.setStatusUpdatedAt(java.time.Instant.now());
+        order.setStatusUpdatedAt(Instant.now());
         order.setRecipientName(request.getEffectiveRecipientName());
         order.setRecipientPhone(request.getEffectiveRecipientPhone());
         order.setRecipientAddress(request.getEffectiveDeliveryAddress());
@@ -200,6 +211,7 @@ public class MerchantOrderService {
         order.setFragile(request.getEffectiveFragile());
         order.setSpecialInstructions(request.getSpecialInstructions());
         order.setPaymentMethod(request.getEffectivePaymentMethod());
+        order.setCodAmount(request.getCodAmount());
         order.setDeliveryFee(calculatedFee);
         order.setTotalFee(calculatedFee);
         order.setCurrency("LKR");
@@ -212,7 +224,7 @@ public class MerchantOrderService {
         return toResponse(saved);
     }
 
-    @Transactional
+    /** Each order is saved on its own, so one that fails cannot undo others whose parcels are already booked. */
     public BulkMerchantOrderResponse createBulkOrders(Merchant merchant, BulkMerchantOrderRequest bulkRequest) {
         List<MerchantOrderResponse> successfulOrders = new ArrayList<>();
         List<BulkOrderErrorItem> failedOrders = new ArrayList<>();
@@ -223,13 +235,22 @@ public class MerchantOrderService {
             try {
                 MerchantOrderResponse created = createOrder(merchant, req, null);
                 successfulOrders.add(created);
-            } catch (Exception ex) {
+            } catch (IllegalArgumentException | UpstreamServiceException ex) {
                 log.warn("Failed to create bulk order at index [{}]: {}", i, ex.getMessage());
                 failedOrders.add(new BulkOrderErrorItem(
                         i,
                         req.getMerchantOrderRef(),
                         "CREATION_FAILED",
                         ex.getMessage()
+                ));
+            } catch (RuntimeException ex) {
+                // Unexpected: the cause goes to the log, not to the merchant.
+                log.error("Unexpected failure creating bulk order at index [{}]", i, ex);
+                failedOrders.add(new BulkOrderErrorItem(
+                        i,
+                        req.getMerchantOrderRef(),
+                        "CREATION_FAILED",
+                        "The order could not be created"
                 ));
             }
         }
@@ -252,7 +273,7 @@ public class MerchantOrderService {
             Instant createdFrom,
             Instant createdTo,
             Pageable pageable) {
-        String cleanStatus = status != null && !status.isBlank() ? status.trim().toUpperCase() : null;
+        String cleanStatus = status != null && !status.isBlank() ? status.trim().toUpperCase(Locale.ROOT) : null;
         String cleanRef = merchantOrderRef != null && !merchantOrderRef.isBlank() ? merchantOrderRef.trim() : null;
         String cleanTracking = trackingNumber != null && !trackingNumber.isBlank() ? trackingNumber.trim() : null;
 
@@ -346,7 +367,8 @@ public class MerchantOrderService {
                 o.getDeclaredValue(),
                 o.getFragile(),
                 o.getSpecialInstructions(),
-                o.getPaymentMethod()
+                o.getPaymentMethod(),
+                o.getCodAmount()
         );
 
         return new MerchantOrderResponse(
