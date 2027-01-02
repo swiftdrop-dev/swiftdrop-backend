@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "users", uniqueConstraints = {
@@ -58,7 +59,7 @@ public class User {
     @PrePersist
     protected void onCreate() {
         if (this.id == null || this.id.isBlank()) {
-            this.id = java.util.UUID.randomUUID().toString();
+            this.id = UUID.randomUUID().toString();
         }
         if (this.createdAt == null) {
             this.createdAt = LocalDateTime.now();

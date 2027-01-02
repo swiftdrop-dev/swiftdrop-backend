@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
+import java.util.List;
 
 @Repository
 public interface UserRepository extends JpaRepository<User, String> {
@@ -19,7 +20,7 @@ public interface UserRepository extends JpaRepository<User, String> {
     boolean existsByEmail(String email);
 
     /** Case-insensitive match, for accounts stored before emails were normalised (D14). */
-    java.util.List<User> findAllByEmailIgnoreCase(String email);
+    List<User> findAllByEmailIgnoreCase(String email);
 
     boolean existsByEmailIgnoreCase(String email);
 
@@ -31,7 +32,7 @@ public interface UserRepository extends JpaRepository<User, String> {
     @Query("SELECT u FROM User u WHERE " +
            "(CAST(:role AS string) IS NULL OR u.role = :role) AND " +
            "(CAST(:active AS boolean) IS NULL OR u.active = :active) AND " +
-           "(CAST(:query AS string) IS NULL OR LOWER(u.name) LIKE :query OR LOWER(u.email) LIKE :query)")
+           "(CAST(:query AS string) IS NULL OR LOWER(u.name) LIKE :query ESCAPE '\\' OR LOWER(u.email) LIKE :query ESCAPE '\\')")
     Page<User> searchUsers(
             @Param("query") String query,
             @Param("role") Role role,

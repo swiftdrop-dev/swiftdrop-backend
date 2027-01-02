@@ -134,12 +134,13 @@ class AuthGoogleSecurityIntegrationTest {
     }
 
     @Test
-    @DisplayName("Test 2: Existing account linking links Google identity and preserves existing role and password")
-    void existingAccountLinkingPreservesRoleAndPassword() throws Exception {
+    @DisplayName("Test 2: Existing account linking links Google identity, keeps the role and ends password access")
+    void existingAccountLinkingKeepsRoleAndEndsPasswordAccess() throws Exception {
         // Pre-existing user with password and admin role
         String originalPasswordHash = passwordEncoder.encode("superSecretPassword");
         User existingAdmin = new User("Admin User", "existingadmin@swiftdrop.lk", originalPasswordHash, "0771234567", Role.admin, true);
         existingAdmin = userRepository.save(existingAdmin);
+        int tokenVersionBeforeLinking = existingAdmin.getTokenVersion();
 
         tokenVerifier.setNextClaims(new GoogleUserClaims(
                 "google_sub_admin_999",
@@ -163,7 +164,10 @@ class AuthGoogleSecurityIntegrationTest {
         assertEquals("google", updatedUser.getProvider());
         assertEquals("google_sub_admin_999", updatedUser.getProviderId());
         assertEquals(Role.admin, updatedUser.getRole());
-        assertEquals(originalPasswordHash, updatedUser.getPassword(), "Original password hash must be preserved!");
+        assertFalse(passwordEncoder.matches("superSecretPassword", updatedUser.getPassword()),
+                "The password predates proof of email ownership and must stop working");
+        assertEquals(tokenVersionBeforeLinking + 1, updatedUser.getTokenVersion(),
+                "Tokens issued before linking must stop working");
     }
 
     @Test

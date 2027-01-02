@@ -17,19 +17,20 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.List;
+import com.swiftdrop.auth.security.GatewayServiceAuthenticationFilter;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
-    private final com.swiftdrop.auth.security.GatewayServiceAuthenticationFilter gatewayServiceFilter;
+    private final GatewayServiceAuthenticationFilter gatewayServiceFilter;
 
     @Value("${cors.allowed-origins}")
     private String allowedOrigins;
 
     public SecurityConfig(JwtAuthFilter jwtAuthFilter,
-                          com.swiftdrop.auth.security.GatewayServiceAuthenticationFilter gatewayServiceFilter) {
+                          GatewayServiceAuthenticationFilter gatewayServiceFilter) {
         this.jwtAuthFilter = jwtAuthFilter;
         this.gatewayServiceFilter = gatewayServiceFilter;
     }
@@ -64,7 +65,7 @@ public class SecurityConfig {
                     ).permitAll()
                     .requestMatchers("/api/v1/auth/admin/**").hasRole("ADMIN")
                     // D25: the gateway's token check; its own credential only, never a user token.
-                    .requestMatchers("/internal/**").hasRole(com.swiftdrop.auth.security.GatewayServiceAuthenticationFilter.ROLE)
+                    .requestMatchers("/internal/**").hasRole(GatewayServiceAuthenticationFilter.ROLE)
                     .anyRequest().authenticated()
             )
 
