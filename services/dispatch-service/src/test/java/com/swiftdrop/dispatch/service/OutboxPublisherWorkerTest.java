@@ -106,7 +106,8 @@ class OutboxPublisherWorkerTest {
                 .when(rabbitTemplate).convertAndSend(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(Object.class));
         worker.publishPendingEvents();
         org.mockito.Mockito.verify(outboxEventRepository, org.mockito.Mockito.times(1)).findTop50ByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING);
-        org.assertj.core.api.Assertions.assertThat(first.get(0).getRetryCount()).isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThat(first.get(0).getRetryCount()).isZero();
+        org.assertj.core.api.Assertions.assertThat(first.get(0).getStatus()).isEqualTo(OutboxStatus.PENDING);
         org.assertj.core.api.Assertions.assertThat(first.get(1).getStatus()).isEqualTo(OutboxStatus.PENDING);
     }
 }

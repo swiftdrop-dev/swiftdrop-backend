@@ -21,6 +21,7 @@ import com.swiftdrop.dispatch.service.ProximityMatchingService;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 
 /**
  * Keeps {@code courier_status_cache} positions current from tracking-service, so candidate
@@ -97,7 +98,7 @@ public class CourierLocationEventConsumer {
             log.warn("Dropping courier location for [{}]: courier directory unavailable ({})", courierId, ex.getMessage());
             return;
         }
-        java.util.Optional<CourierStatusCache> existing = cacheRepository.findById(courierId);
+        Optional<CourierStatusCache> existing = cacheRepository.findById(courierId);
         if (onDuty == null) {
             // Off duty: keep no position for them.
             existing.filter(c -> c.getCurrentLatitude() != null || Boolean.TRUE.equals(c.getIsAvailable())).ifPresent(c -> {

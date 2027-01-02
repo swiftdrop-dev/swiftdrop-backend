@@ -11,6 +11,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import com.swiftdrop.auth.dto.request.GoogleAuthRequest;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -62,7 +63,7 @@ public class AuthController {
      * Validates Google ID token, links or creates user, and returns SwiftDrop JWT.
      */
     @PostMapping("/google")
-    public ResponseEntity<AuthResponse> googleLogin(@Valid @RequestBody com.swiftdrop.auth.dto.request.GoogleAuthRequest request) {
+    public ResponseEntity<AuthResponse> googleLogin(@Valid @RequestBody GoogleAuthRequest request) {
         AuthResponse response = authService.authenticateWithGoogle(request);
         return ResponseEntity.ok(response);
     }

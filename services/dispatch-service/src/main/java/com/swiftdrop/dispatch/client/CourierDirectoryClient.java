@@ -16,6 +16,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 @Component
 public class CourierDirectoryClient {
@@ -66,14 +67,14 @@ public class CourierDirectoryClient {
      * The courier when they are on duty (available and linked to an Auth user); empty when off duty or unknown.
      * Usable without a calling user (service credential), e.g. from a message listener.
      */
-    public java.util.Optional<CourierSnapshot> findOnDuty(String courierId) {
+    public Optional<CourierSnapshot> findOnDuty(String courierId) {
         String requestedId = requireCourierId(courierId);
         CourierSnapshot snapshot = fetch("/api/v1/couriers/{id}", true, CourierSnapshot.class, requestedId);
         if (snapshot == null || !snapshot.matches(requestedId) || !snapshot.isLinkedToUser()
                 || !Boolean.TRUE.equals(snapshot.available())) {
-            return java.util.Optional.empty();
+            return Optional.empty();
         }
-        return java.util.Optional.of(snapshot);
+        return Optional.of(snapshot);
     }
 
     /**

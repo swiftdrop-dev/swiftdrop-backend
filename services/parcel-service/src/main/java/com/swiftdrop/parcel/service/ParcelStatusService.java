@@ -1,5 +1,6 @@
 package com.swiftdrop.parcel.service;
 
+import java.util.Locale;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.parcel.entity.ParcelStatusHistory;
@@ -10,8 +11,6 @@ import com.swiftdrop.parcel.exception.ParcelStatusConflictException;
 import com.swiftdrop.parcel.repository.ParcelAssignmentRepository;
 import com.swiftdrop.parcel.repository.ParcelRepository;
 import com.swiftdrop.parcel.repository.ParcelStatusHistoryRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -24,7 +23,6 @@ import java.util.UUID;
 
 @Service
 public class ParcelStatusService {
-    private static final Logger log = LoggerFactory.getLogger(ParcelStatusService.class);
     public static final int MAX_FAILURE_REASON_LENGTH = 1000;
 
     private final ParcelRepository parcelRepository;
@@ -96,7 +94,7 @@ public class ParcelStatusService {
         ParcelStatusHistory savedHistory = historyRepository.saveAndFlush(history);
 
         if (outboxEventService != null && objectMapper != null) {
-            String eventType = "PARCEL_" + requestedStatus.toUpperCase();
+            String eventType = "PARCEL_" + requestedStatus.toUpperCase(Locale.ROOT);
             Map<String, Object> event = new HashMap<>();
             event.put("eventId", UUID.randomUUID().toString());
             event.put("eventType", eventType);
@@ -104,7 +102,7 @@ public class ParcelStatusService {
             event.put("occurredAt", clock.instant().toString());
             event.put("parcelId", parcel.getId());
             event.put("trackingNumber", parcel.getTrackingNumber());
-            event.put("status", requestedStatus.toLowerCase());
+            event.put("status", requestedStatus.toLowerCase(Locale.ROOT));
             event.put("courierId", trustedCourierId);
             event.put("senderId", parcel.getSenderId());
             event.put("customerId", parcel.getSenderId());
@@ -119,7 +117,8 @@ public class ParcelStatusService {
                     applicationEventPublisher.publishEvent(new ParcelBookedApplicationEvent(parcel.getId()));
                 }
             } catch (JsonProcessingException e) {
-                log.error("Failed to serialize outbox event for parcel status update", e);
+                // Roll back: a status change nobody is told about would leave tracking, dispatch and reports out of date.
+                throw new IllegalStateException("Could not serialize " + eventType + " for parcel " + parcelId, e);
             }
         }
 

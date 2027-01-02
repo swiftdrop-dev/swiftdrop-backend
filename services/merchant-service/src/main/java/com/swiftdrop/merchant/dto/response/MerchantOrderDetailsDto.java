@@ -16,5 +16,6 @@ public record MerchantOrderDetailsDto(
         BigDecimal declaredValue,
         Boolean fragile,
         String specialInstructions,
-        String paymentMethod
+        String paymentMethod,
+        BigDecimal codAmount
 ) {}

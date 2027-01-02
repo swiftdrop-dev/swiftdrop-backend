@@ -6,10 +6,19 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import com.swiftdrop.reporting.security.UserPrincipal;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Set;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 @RestController
 @RequestMapping("/api/v1/reports")
 public class ReportingController {
+
+    private static final Set<String> ADMIN_ROLES = Set.of("ADMIN");
+    private static final Set<String> PRIVILEGED_ROLES = Set.of("ADMIN", "DISPATCHER", "STAFF");
 
     private final ReportingAggregationService aggregationService;
 
@@ -18,10 +27,10 @@ public class ReportingController {
     }
 
     private String resolveEffectiveRole(String headerRoles) {
-        org.springframework.security.core.Authentication auth =
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof com.swiftdrop.reporting.security.UserPrincipal principal) {
-            return "ROLE_" + principal.getRole().toUpperCase(java.util.Locale.ROOT);
+        Authentication auth =
+                SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal) {
+            return "ROLE_" + principal.getRole().toUpperCase(Locale.ROOT);
         }
         if (headerRoles != null && !headerRoles.isBlank()) {
             return headerRoles;
@@ -29,13 +38,19 @@ public class ReportingController {
         return null;
     }
 
+    /** Whole role names only, from a comma-separated list, with or without the ROLE_ prefix. */
+    private static boolean hasAnyRole(String roles, Set<String> allowed) {
+        return Arrays.stream(roles.toUpperCase(Locale.ROOT).split(","))
+                .map(role -> role.trim().replaceFirst("^ROLE_", ""))
+                .anyMatch(allowed::contains);
+    }
+
     private String verifyPrivilegedRole(String userRoles) {
         String role = resolveEffectiveRole(userRoles);
         if (role == null || role.isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing authentication role");
         }
-        String lower = role.toLowerCase(java.util.Locale.ROOT);
-        if (!lower.contains("admin") && !lower.contains("dispatcher") && !lower.contains("staff")) {
+        if (!hasAnyRole(role, PRIVILEGED_ROLES)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied: Admin or Dispatcher role required");
         }
         return role;
@@ -46,8 +61,7 @@ public class ReportingController {
         if (role == null || role.isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing authentication role");
         }
-        String lower = role.toLowerCase(java.util.Locale.ROOT);
-        if (!lower.contains("admin")) {
+        if (!hasAnyRole(role, ADMIN_ROLES)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied: Admin role required for merchant reporting");
         }
         return role;

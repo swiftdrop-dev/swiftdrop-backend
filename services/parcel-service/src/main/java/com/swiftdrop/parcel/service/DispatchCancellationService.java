@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Applies a dispatcher's cancellation (dispatch-service DISPATCH_CANCELLED) to the parcel (D41).
@@ -105,7 +106,7 @@ public class DispatchCancellationService {
 
         Map<String, Object> event = new HashMap<>();
         event.put("eventId", dispatchEventId != null && !dispatchEventId.isBlank()
-                ? dispatchEventId : java.util.UUID.randomUUID().toString());
+                ? dispatchEventId : UUID.randomUUID().toString());
         event.put("eventType", "PARCEL_CANCELLED");
         event.put("eventVersion", "1.0");
         event.put("occurredAt", now.toString());

@@ -1,5 +1,7 @@
 package com.swiftdrop.auth.exception;
 
+import org.slf4j.LoggerFactory;
+import org.slf4j.Logger;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import java.util.Arrays;
+import org.springframework.web.ErrorResponse;
 
 /**
  * Converts exceptions into consistent JSON error responses.
@@ -24,6 +27,8 @@ import java.util.Arrays;
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // ── Validation errors (e.g. blank email, short password) ─
 
@@ -74,23 +79,25 @@ public class GlobalExceptionHandler {
     }
 
 
-    // ── Business-rule errors (duplicate email, bad credentials, illegal actions) ─
+    // ── Bad credentials and duplicate accounts ─────────────────
+
+    @ExceptionHandler(InvalidCredentialsException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidCredentials(InvalidCredentialsException ex) {
+        return errorResponse(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
+    @ExceptionHandler(DuplicateEmailException.class)
+    public ResponseEntity<Map<String, Object>> handleDuplicateEmail(DuplicateEmailException ex) {
+        return errorResponse(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    // ── Other business-rule errors (unknown role, illegal actions) ─
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgument(
             IllegalArgumentException ex) {
 
-        String msg = ex.getMessage() != null ? ex.getMessage() : "Invalid argument";
-        HttpStatus status;
-        if (msg.contains("already registered")) {
-            status = HttpStatus.CONFLICT;
-        } else if (msg.contains("cannot") || msg.contains("Invalid role") || msg.contains("required")) {
-            status = HttpStatus.BAD_REQUEST;
-        } else {
-            status = HttpStatus.UNAUTHORIZED;
-        }
-
-        return errorResponse(status, msg);
+        return errorResponse(HttpStatus.BAD_REQUEST, ex.getMessage() != null ? ex.getMessage() : "Invalid argument");
     }
 
     // Framework-level client errors (unknown route, wrong method, bad parameter or body)
@@ -110,7 +117,7 @@ public class GlobalExceptionHandler {
     }
 
     private static HttpStatus clientErrorStatus(Exception ex) {
-        if (ex instanceof org.springframework.web.ErrorResponse errorResponse) {
+        if (ex instanceof ErrorResponse errorResponse) {
             return HttpStatus.valueOf(errorResponse.getStatusCode().value());
         }
         return HttpStatus.BAD_REQUEST;
@@ -128,7 +135,7 @@ public class GlobalExceptionHandler {
         if (ex instanceof HttpMessageNotReadableException) {
             return "Malformed or unreadable request body";
         }
-        if (ex instanceof org.springframework.web.ErrorResponse errorResponse
+        if (ex instanceof ErrorResponse errorResponse
                 && errorResponse.getBody().getDetail() != null) {
             return errorResponse.getBody().getDetail();
         }
@@ -139,6 +146,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGeneral(Exception ex) {
+        log.error("Unhandled exception", ex);
         return errorResponse(HttpStatus.INTERNAL_SERVER_ERROR,
                 "An unexpected error occurred. Please try again later.");
     }

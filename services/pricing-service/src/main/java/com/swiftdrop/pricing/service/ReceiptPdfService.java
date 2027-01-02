@@ -17,7 +17,7 @@ import java.time.format.DateTimeFormatter;
 public class ReceiptPdfService {
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-            .withZone(ZoneId.systemDefault());
+            .withZone(ZoneId.of("Asia/Colombo"));
 
     public byte[] generateParcelReceipt(ParcelResponseDto parcel) {
         log.info("Generating PDF receipt for parcel: {}", parcel.getTrackingNumber());
@@ -57,8 +57,8 @@ public class ReceiptPdfService {
 
             addCellNoBorder(metaTable, "Tracking Number: " + parcel.getTrackingNumber(), labelFont);
             addCellNoBorder(metaTable, "Date: " + (parcel.getCreatedAt() != null ? DATE_FORMATTER.format(parcel.getCreatedAt()) : "N/A"), labelFont, Element.ALIGN_RIGHT);
-            addCellNoBorder(metaTable, "Payment Status: " + (parcel.getPaymentStatus() != null ? parcel.getPaymentStatus() : "PAID"), valueFont);
-            addCellNoBorder(metaTable, "Delivery Status: " + (parcel.getStatus() != null ? parcel.getStatus() : "DELIVERED"), valueFont, Element.ALIGN_RIGHT);
+            addCellNoBorder(metaTable, "Payment Status: " + (parcel.getPaymentStatus() != null ? parcel.getPaymentStatus() : "N/A"), valueFont);
+            addCellNoBorder(metaTable, "Delivery Status: " + (parcel.getStatus() != null ? parcel.getStatus() : "N/A"), valueFont, Element.ALIGN_RIGHT);
             document.add(metaTable);
 
             PdfPTable partyTable = new PdfPTable(2);
@@ -122,7 +122,7 @@ public class ReceiptPdfService {
             row1Amount.setPadding(6);
             feeTable.addCell(row1Amount);
 
-            PdfPCell totalLabel = new PdfPCell(new Phrase("TOTAL PAID", labelFont));
+            PdfPCell totalLabel = new PdfPCell(new Phrase("PAID".equalsIgnoreCase(parcel.getPaymentStatus()) ? "TOTAL PAID" : "TOTAL DUE", labelFont));
             totalLabel.setBackgroundColor(lightGray);
             totalLabel.setPadding(8);
             feeTable.addCell(totalLabel);

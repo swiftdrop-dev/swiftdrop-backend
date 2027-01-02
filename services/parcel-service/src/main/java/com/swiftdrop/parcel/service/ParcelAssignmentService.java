@@ -2,7 +2,6 @@ package com.swiftdrop.parcel.service;
 
 import com.swiftdrop.parcel.entity.ParcelAssignment;
 import com.swiftdrop.parcel.entity.Parcel;
-import com.swiftdrop.parcel.entity.ParcelDeliveryOtpChallenge;
 import com.swiftdrop.parcel.exception.AssignmentConflictException;
 import com.swiftdrop.parcel.exception.ParcelNotFoundException;
 import com.swiftdrop.parcel.exception.ParcelStatusConflictException;
@@ -17,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.sql.SQLException;
 import java.util.Objects;
+import java.util.Locale;
 
 @Service
 public class ParcelAssignmentService {
@@ -42,7 +42,7 @@ public class ParcelAssignmentService {
     public AssignmentOutcome assign(String parcelId, String courierId, String changedBy, String reason) {
         Parcel parcel = parcelRepository.findByIdForUpdate(parcelId)
                 .orElseThrow(() -> new ParcelNotFoundException(parcelId));
-        String currentStatus = parcel.getStatus() == null ? "" : parcel.getStatus().toLowerCase(java.util.Locale.ROOT);
+        String currentStatus = parcel.getStatus() == null ? "" : parcel.getStatus().toLowerCase(Locale.ROOT);
         if (ParcelStatusTransitionValidator.DELIVERED.equals(currentStatus)) {
             throw new ParcelStatusConflictException("A delivered parcel cannot be reassigned");
         }

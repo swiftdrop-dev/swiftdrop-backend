@@ -13,6 +13,7 @@ import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Value;
 
 @Configuration
 public class RabbitMqConfig {
@@ -85,7 +86,7 @@ public class RabbitMqConfig {
         return template;
     }
 
-    @org.springframework.beans.factory.annotation.Value("${spring.rabbitmq.listener.simple.auto-startup:true}")
+    @Value("${spring.rabbitmq.listener.simple.auto-startup:true}")
     private boolean autoStartup;
 
     @Bean

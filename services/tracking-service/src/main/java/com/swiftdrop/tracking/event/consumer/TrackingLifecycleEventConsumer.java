@@ -1,5 +1,7 @@
 package com.swiftdrop.tracking.event.consumer;
 
+import java.util.Set;
+import java.util.Locale;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.tracking.config.RabbitMqConfig;
@@ -20,11 +22,16 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.amqp.core.Message;
 
 @Component
 public class TrackingLifecycleEventConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(TrackingLifecycleEventConsumer.class);
+
+    /** Dispatch job states that are not parcel states. */
+    private static final Set<String> DISPATCH_ONLY_STATUSES =
+            Set.of("PENDING_DISPATCH", "ASSIGNED_PENDING_ACCEPTANCE", "DECLINED", "EXPIRED");
 
     private final TrackingEventRepository repository;
     private final ObjectMapper objectMapper;
@@ -52,7 +59,7 @@ public class TrackingLifecycleEventConsumer {
 
         Map<String, Object> payload;
         try {
-            if (rawMessage instanceof org.springframework.amqp.core.Message msg) {
+            if (rawMessage instanceof Message msg) {
                 rawMessage = msg.getBody();
             }
             if (rawMessage instanceof byte[] bytes) {
@@ -115,8 +122,11 @@ public class TrackingLifecycleEventConsumer {
         // D7: PENDING_DISPATCH is dispatch's queue state, not a parcel status. parcel.created already recorded
         // "Booking Confirmed"; dispatch's job-created event (no occurredAt, published by a 5 s outbox poll) would
         // add a second one, often after "Assigned".
-        if ("pending_dispatch".equalsIgnoreCase(String.valueOf(getString(payload, "status")).trim())) {
-            log.debug("Ignoring dispatch queue state PENDING_DISPATCH for tracking={}", trackingNumber);
+        // An offer a courier has not accepted, or has declined, is dispatch's business too: the customer would see
+        // "Courier Assigned" or "declined" for a parcel nobody has taken. Acceptance arrives as its own event.
+        String rawStatus = getString(payload, "status");
+        if (rawStatus != null && DISPATCH_ONLY_STATUSES.contains(rawStatus.trim().toUpperCase(Locale.ROOT))) {
+            log.debug("Ignoring dispatch-only state {} for tracking={}", rawStatus, trackingNumber);
             return;
         }
 
@@ -185,23 +195,24 @@ public class TrackingLifecycleEventConsumer {
         if (explicitStatus != null && !explicitStatus.isBlank()) {
             return normalizeStatus(explicitStatus);
         }
-        String upperType = eventType != null ? eventType.toUpperCase() : "";
+        String upperType = eventType != null ? eventType.toUpperCase(Locale.ROOT) : "";
         if (upperType.contains("CREATED") || upperType.contains("BOOKING")) return "pending";
         if (upperType.contains("ASSIGNED") || upperType.contains("ACCEPTED")) return "assigned";
         if (upperType.contains("PICKED_UP") || upperType.contains("PICKEDUP")) return "picked_up";
         if (upperType.contains("OUT_FOR_DELIVERY")) return "out_for_delivery";
         if (upperType.contains("IN_TRANSIT")) return "in_transit";
         if (upperType.contains("DELIVERED") || upperType.contains("COMPLETED")) return "delivered";
-        if (upperType.contains("FAILED") || upperType.contains("DECLINED")) return "failed";
+        if (upperType.contains("FAILED")) return "failed";
         if (upperType.contains("CANCELLED")) return "cancelled";
         if (upperType.contains("RETURNED")) return "returned";
         return null;
     }
 
     private String normalizeStatus(String status) {
-        String s = status.toLowerCase();
-        if (s.equals("created") || s.equals("pending_dispatch")) return "pending";
-        if (s.equals("assigned_pending_acceptance") || s.equals("accepted")) return "assigned";
+        String s = status.trim().toLowerCase(Locale.ROOT);
+        if (s.equals("created")) return "pending";
+        if (s.equals("accepted")) return "assigned";
+        if (s.equals("delivery_failed")) return "failed";
         return s;
     }
 

@@ -45,6 +45,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import com.swiftdrop.parcel.exception.ParcelStatusConflictException;
+import com.swiftdrop.parcel.repository.ParcelStatusHistoryRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @RestController
 @RequestMapping("/api/v1/parcels")
@@ -56,16 +59,16 @@ public class ParcelDeliveryController {
     private final DeliveryPhotoProofService photoProofService;
     private final DeliveryCompletionService completionService;
     private final ParcelStatusService statusService;
-    private final com.swiftdrop.parcel.repository.ParcelStatusHistoryRepository historyRepository;
+    private final ParcelStatusHistoryRepository historyRepository;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public ParcelDeliveryController(ParcelRepository parcelRepository,
                                     ParcelAssignmentRepository assignmentRepository,
                                     OtpChallengeService otpChallengeService,
                                     DeliveryPhotoProofService photoProofService,
                                     DeliveryCompletionService completionService,
                                     ParcelStatusService statusService,
-                                    com.swiftdrop.parcel.repository.ParcelStatusHistoryRepository historyRepository) {
+                                    ParcelStatusHistoryRepository historyRepository) {
         this.parcelRepository = parcelRepository;
         this.assignmentRepository = assignmentRepository;
         this.otpChallengeService = otpChallengeService;
@@ -121,7 +124,8 @@ public class ParcelDeliveryController {
                     a.getAssignedAt(),
                     p != null ? p.getRecipientName() : null,
                     p != null ? p.getRecipientPhone() : null,
-                    p != null ? p.getRecipientAddress() : null
+                    p != null ? p.getRecipientAddress() : null,
+                    p != null ? p.getCodAmount() : null
             );
         }).toList();
 
@@ -172,7 +176,7 @@ public class ParcelDeliveryController {
 
         String trustedCourierId = requireCourierId();
         DeliveryCompletionResult result = completionService.complete(
-                id, request.challengeId(), request.photoProofId(), trustedCourierId);
+                id, request.challengeId(), request.photoProofId(), trustedCourierId, request.codCollectedAmount());
 
         return ResponseEntity.ok(new DeliveryCompletionResponse(
                 result.parcelId(), result.status(), result.completedAt()));
@@ -190,7 +194,7 @@ public class ParcelDeliveryController {
 
             return ResponseEntity.ok(new ParcelStatusUpdateResponse(
                     history.getParcelId(), history.getPreviousStatus(), history.getNewStatus(), history.getChangedAt()));
-        } catch (com.swiftdrop.parcel.exception.ParcelStatusConflictException ex) {
+        } catch (ParcelStatusConflictException ex) {
             if (parcelRepository != null && historyRepository != null) {
                 var parcel = parcelRepository.findById(id);
                 if (parcel.isPresent() && parcel.get().getStatus() != null && parcel.get().getStatus().equalsIgnoreCase(request.status())) {

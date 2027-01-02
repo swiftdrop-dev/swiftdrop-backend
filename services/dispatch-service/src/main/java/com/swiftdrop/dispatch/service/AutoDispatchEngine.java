@@ -1,5 +1,6 @@
 package com.swiftdrop.dispatch.service;
 
+import org.springframework.data.domain.Page;
 import com.swiftdrop.dispatch.dto.response.CourierCandidateResponse;
 import com.swiftdrop.dispatch.entity.DispatchAssignment;
 import com.swiftdrop.dispatch.entity.DispatchJob;
@@ -39,15 +40,18 @@ import java.util.UUID;
 public class AutoDispatchEngine {
 
     private static final Logger log = LoggerFactory.getLogger(AutoDispatchEngine.class);
-    private static final long OFFER_TTL_SECONDS = 60;
     private static final List<DispatchStatus> UNASSIGNED = List.of(
             DispatchStatus.PENDING_DISPATCH, DispatchStatus.DECLINED, DispatchStatus.EXPIRED);
+
+    private static final int BATCH_SIZE = 20;
 
     private final DispatchJobRepository jobRepository;
     private final DispatchAssignmentRepository assignmentRepository;
     private final ProximityMatchingService proximityMatchingService;
     private final DispatchJobService jobService;
     private final TransactionOperations transactions;
+    /** Page of waiting jobs the next run looks at; only the single scheduler thread uses it. */
+    private volatile int nextPage;
 
     @Autowired
     public AutoDispatchEngine(DispatchJobRepository jobRepository,
@@ -118,7 +122,7 @@ public class AutoDispatchEngine {
                 .findFirstByDispatchJobIdAndDecisionOrderByAttemptNumberDesc(job.getId(), AssignmentDecision.OFFERED)
                 .ifPresent(assignment -> {
                     assignment.setDecision(AssignmentDecision.EXPIRED);
-                    assignment.setDecisionReason("Offer timed out after " + OFFER_TTL_SECONDS + " seconds");
+                    assignment.setDecisionReason("Offer timed out after " + DispatchJobService.OFFER_TTL_SECONDS + " seconds");
                     assignment.setRespondedAt(now);
                     assignmentRepository.save(assignment);
                 });
@@ -129,9 +133,12 @@ public class AutoDispatchEngine {
 
     /** @return the number of jobs offered to a courier */
     public int runAutoDispatchBatch() {
-        List<UUID> jobIds = jobRepository
-                .findByStatusInAndPickupLatitudeIsNotNullAndPickupLongitudeIsNotNullOrderByCreatedAtAsc(UNASSIGNED, PageRequest.of(0, 20))
-                .getContent().stream().map(DispatchJob::getId).toList();
+        Page<DispatchJob> batch = jobRepository
+                .findByStatusInAndPickupLatitudeIsNotNullAndPickupLongitudeIsNotNullOrderByCreatedAtAsc(
+                        UNASSIGNED, PageRequest.of(nextPage, BATCH_SIZE));
+        // Move on each run, back to the oldest after the last page, so jobs no courier can take never block the rest.
+        nextPage = batch.hasNext() ? nextPage + 1 : 0;
+        List<UUID> jobIds = batch.getContent().stream().map(DispatchJob::getId).toList();
         int dispatched = 0;
         for (UUID jobId : jobIds) {
             try {

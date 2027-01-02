@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import com.swiftdrop.merchant.entity.enums.MerchantStatus;
+import com.swiftdrop.merchant.exception.UnauthorizedException;
 
 @Service
 public class MerchantCredentialService {
@@ -51,9 +53,9 @@ public class MerchantCredentialService {
                 .orElseThrow(() -> new ResourceNotFoundException("Merchant not found: " + merchantId));
         // D9: keys are for approved merchants only (the same states validateApiKey and order creation accept).
         var status = merchant.getStatus();
-        if (status != com.swiftdrop.merchant.entity.enums.MerchantStatus.APPROVED
-                && status != com.swiftdrop.merchant.entity.enums.MerchantStatus.ACTIVE) {
-            throw new com.swiftdrop.merchant.exception.UnauthorizedException(
+        if (status != MerchantStatus.APPROVED
+                && status != MerchantStatus.ACTIVE) {
+            throw new UnauthorizedException(
                     "API keys can only be generated once the merchant is approved (current status: " + status + ")");
         }
 
@@ -155,8 +157,8 @@ public class MerchantCredentialService {
     public Optional<Merchant> validateApiKey(String rawApiKey) {
         return findValidCredential(rawApiKey)
                 .map(MerchantApiCredential::getMerchant)
-                .filter(m -> m.getStatus() == com.swiftdrop.merchant.entity.enums.MerchantStatus.APPROVED
-                        || m.getStatus() == com.swiftdrop.merchant.entity.enums.MerchantStatus.ACTIVE);
+                .filter(m -> m.getStatus() == MerchantStatus.APPROVED
+                        || m.getStatus() == MerchantStatus.ACTIVE);
     }
 
     private String hashKey(String rawKey) {

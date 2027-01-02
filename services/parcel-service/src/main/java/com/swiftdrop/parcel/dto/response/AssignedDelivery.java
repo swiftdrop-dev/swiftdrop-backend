@@ -1,5 +1,6 @@
 package com.swiftdrop.parcel.dto.response;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 public record AssignedDelivery(
@@ -11,6 +12,7 @@ public record AssignedDelivery(
         Instant assignedAt,
         String recipientName,
         String recipientPhone,
-        String deliveryAddress
+        String deliveryAddress,
+        BigDecimal codAmount
 ) {
 }

@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.Instant;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import org.springframework.validation.FieldError;
 
 @RestControllerAdvice
 public class ParcelRestExceptionHandler {
@@ -87,10 +90,10 @@ public class ParcelRestExceptionHandler {
                 && !invalid.getBindingResult().getFieldErrors().isEmpty()) {
             // The constraint messages are fixed texts from the request classes; rejected values are never echoed.
             message = invalid.getBindingResult().getFieldErrors().stream()
-                    .map(org.springframework.validation.FieldError::getDefaultMessage)
-                    .filter(java.util.Objects::nonNull)
+                    .map(FieldError::getDefaultMessage)
+                    .filter(Objects::nonNull)
                     .distinct().sorted()
-                    .collect(java.util.stream.Collectors.joining("; "));
+                    .collect(Collectors.joining("; "));
             if (message.isBlank()) {
                 message = "Request parameters or body are invalid";
             }

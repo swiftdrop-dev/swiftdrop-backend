@@ -5,14 +5,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Component
 public class WebhookSecurityValidator {
@@ -23,7 +22,7 @@ public class WebhookSecurityValidator {
     private final boolean allowInsecureHttp;
     private final Set<Integer> allowedPorts;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public WebhookSecurityValidator(
             @Value("${merchant.webhook.allow-localhost:false}") boolean allowLocalhost,
             @Value("${merchant.webhook.allow-insecure-http:false}") boolean allowInsecureHttp,

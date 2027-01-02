@@ -1,5 +1,6 @@
 package com.swiftdrop.merchant.dto.request;
 
+import jakarta.validation.constraints.Pattern;
 import com.swiftdrop.merchant.entity.enums.DocumentType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -15,6 +16,7 @@ public class UploadDocumentRequest {
     private String fileName;
 
     @NotBlank(message = "File URL is required")
+    @Pattern(regexp = "^(https?://|/(?!.*//)).+$", message = "File URL must be an http(s) address or a path on this server")
     @Size(max = 1024)
     private String fileUrl;
 

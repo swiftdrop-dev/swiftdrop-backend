@@ -7,6 +7,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import java.util.Locale;
 
 /** Authenticated identity holding canonical user UUID, email, and normalized role. */
 public final class UserPrincipal implements UserDetails {
@@ -29,7 +30,7 @@ public final class UserPrincipal implements UserDetails {
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase(java.util.Locale.ROOT)));
+        return List.of(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase(Locale.ROOT)));
     }
 
     @Override public String getPassword() { return ""; }

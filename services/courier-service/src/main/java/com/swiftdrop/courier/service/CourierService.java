@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
 
 @Service
 @Transactional(readOnly = true)
@@ -33,11 +35,7 @@ public class CourierService {
     }
 
     public CourierResponse getCourierByUserId(String userId) {
-        Courier courier = courierRepository.findByUserId(userId)
-                .or(() -> courierRepository.findByEmail(userId))
-                .or(() -> courierRepository.findById(userId))
-                .orElseThrow(() -> new CourierNotFoundException(userId));
-        return toResponse(courier);
+        return toResponse(findByUserIdentity(userId));
     }
 
     /**
@@ -72,26 +70,30 @@ public class CourierService {
 
     @Transactional
     public CourierResponse updateAvailability(String userId, boolean isAvailable) {
-        Courier courier = courierRepository.findByUserId(userId)
-                .or(() -> courierRepository.findByEmail(userId))
-                .or(() -> courierRepository.findById(userId))
-                .orElseThrow(() -> new CourierNotFoundException(userId));
+        Courier courier = findByUserIdentity(userId);
         courier.setAvailable(isAvailable);
         Courier saved = courierRepository.save(courier);
         return toResponse(saved);
     }
 
-    public java.util.List<CourierResponse> getAllCouriers() {
+    public List<CourierResponse> getAllCouriers() {
         return courierRepository.findAll().stream()
                 .map(this::toListEntry)
                 .toList();
     }
 
-    public java.util.Map<String, Long> getCourierSummary() {
-        java.util.List<Courier> all = courierRepository.findAll();
-        long total = all.size();
-        long available = all.stream().filter(c -> Boolean.TRUE.equals(c.getAvailable())).count();
-        return java.util.Map.of("totalCouriers", total, "availableCouriers", available);
+    public Map<String, Long> getCourierSummary() {
+        return Map.of(
+                "totalCouriers", courierRepository.count(),
+                "availableCouriers", courierRepository.countByAvailableTrue());
+    }
+
+    /** Older entries may be known only by email or by directory id. */
+    private Courier findByUserIdentity(String userId) {
+        return courierRepository.findByUserId(userId)
+                .or(() -> courierRepository.findByEmail(userId))
+                .or(() -> courierRepository.findById(userId))
+                .orElseThrow(() -> new CourierNotFoundException(userId));
     }
 
     /** Directory list entry: no phone (D42, need-to-know); a single courier's entry has it. */

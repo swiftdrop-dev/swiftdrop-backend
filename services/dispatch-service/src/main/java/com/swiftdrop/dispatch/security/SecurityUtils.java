@@ -2,6 +2,7 @@ package com.swiftdrop.dispatch.security;
 
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import java.util.UUID;
 
 public final class SecurityUtils {
 
@@ -17,7 +18,7 @@ public final class SecurityUtils {
     }
 
     /** Returns the authenticated user/dispatcher/courier UUID, or fails closed if unmapped. */
-    public static java.util.UUID requireMappedActorId() {
+    public static UUID requireMappedActorId() {
         UserPrincipal principal = requirePrincipal();
         if (principal.getId() == null) {
             throw new IdentityMappingUnavailableException();

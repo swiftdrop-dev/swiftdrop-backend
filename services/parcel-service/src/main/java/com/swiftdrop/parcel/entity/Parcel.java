@@ -8,6 +8,10 @@ import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 import java.util.Objects;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import java.math.BigDecimal;
+import java.time.Instant;
 
 @Entity
 @Table(name = "parcels", schema = "public")
@@ -67,19 +71,19 @@ public class Parcel {
     private String pickupAddress;
 
     @Column(name = "pickup_latitude", precision = 10, scale = 7)
-    private java.math.BigDecimal pickupLatitude;
+    private BigDecimal pickupLatitude;
 
     @Column(name = "pickup_longitude", precision = 10, scale = 7)
-    private java.math.BigDecimal pickupLongitude;
+    private BigDecimal pickupLongitude;
 
     @Column(name = "delivery_latitude", precision = 10, scale = 7)
-    private java.math.BigDecimal deliveryLatitude;
+    private BigDecimal deliveryLatitude;
 
     @Column(name = "delivery_longitude", precision = 10, scale = 7)
-    private java.math.BigDecimal deliveryLongitude;
+    private BigDecimal deliveryLongitude;
 
     @Column(name = "weight_kg", precision = 6, scale = 2)
-    private java.math.BigDecimal weightKg;
+    private BigDecimal weightKg;
 
     @Column(name = "parcel_size", length = 32)
     private String parcelSize;
@@ -91,7 +95,11 @@ public class Parcel {
     private Boolean fragile;
 
     @Column(name = "total_fee", precision = 10, scale = 2)
-    private java.math.BigDecimal totalFee;
+    private BigDecimal totalFee;
+
+    /** Cash the courier must collect from the recipient for the merchant; null when there is none. */
+    @Column(name = "cod_amount", precision = 12, scale = 2)
+    private BigDecimal codAmount;
 
     @Column(name = "payment_method", length = 32)
     private String paymentMethod;
@@ -100,24 +108,24 @@ public class Parcel {
     private String paymentStatus;
 
     @Column(name = "created_at")
-    private java.time.Instant createdAt;
+    private Instant createdAt;
 
     @Column(name = "updated_at")
-    private java.time.Instant updatedAt;
+    private Instant updatedAt;
 
-    @jakarta.persistence.PrePersist
+    @PrePersist
     public void onPrePersist() {
         if (createdAt == null) {
-            createdAt = java.time.Instant.now();
+            createdAt = Instant.now();
         }
         if (updatedAt == null) {
             updatedAt = createdAt;
         }
     }
 
-    @jakarta.persistence.PreUpdate
+    @PreUpdate
     public void onPreUpdate() {
-        updatedAt = java.time.Instant.now();
+        updatedAt = Instant.now();
     }
 
     protected Parcel() {
@@ -156,21 +164,22 @@ public class Parcel {
     public String getRecipientEmail() { return recipientEmail; }
     public String getSenderEmail() { return senderEmail; }
     public String getPickupAddress() { return pickupAddress; }
-    public java.math.BigDecimal getWeightKg() { return weightKg; }
-    public java.math.BigDecimal getPickupLatitude() { return pickupLatitude; }
-    public java.math.BigDecimal getPickupLongitude() { return pickupLongitude; }
-    public java.math.BigDecimal getDeliveryLatitude() { return deliveryLatitude; }
-    public java.math.BigDecimal getDeliveryLongitude() { return deliveryLongitude; }
-    public void setPickupLocation(java.math.BigDecimal latitude, java.math.BigDecimal longitude) { this.pickupLatitude = latitude; this.pickupLongitude = longitude; }
-    public void setDeliveryLocation(java.math.BigDecimal latitude, java.math.BigDecimal longitude) { this.deliveryLatitude = latitude; this.deliveryLongitude = longitude; }
+    public BigDecimal getWeightKg() { return weightKg; }
+    public BigDecimal getPickupLatitude() { return pickupLatitude; }
+    public BigDecimal getPickupLongitude() { return pickupLongitude; }
+    public BigDecimal getDeliveryLatitude() { return deliveryLatitude; }
+    public BigDecimal getDeliveryLongitude() { return deliveryLongitude; }
+    public void setPickupLocation(BigDecimal latitude, BigDecimal longitude) { this.pickupLatitude = latitude; this.pickupLongitude = longitude; }
+    public void setDeliveryLocation(BigDecimal latitude, BigDecimal longitude) { this.deliveryLatitude = latitude; this.deliveryLongitude = longitude; }
     public String getParcelSize() { return parcelSize; }
     public String getDescription() { return description; }
     public Boolean getFragile() { return fragile; }
-    public java.math.BigDecimal getTotalFee() { return totalFee; }
+    public BigDecimal getTotalFee() { return totalFee; }
+    public BigDecimal getCodAmount() { return codAmount; }
     public String getPaymentMethod() { return paymentMethod; }
     public String getPaymentStatus() { return paymentStatus; }
-    public java.time.Instant getCreatedAt() { return createdAt; }
-    public java.time.Instant getUpdatedAt() { return updatedAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
 
     public void setSenderId(String senderId) { this.senderId = senderId; }
     public void setSenderName(String senderName) { this.senderName = senderName; }
@@ -178,11 +187,12 @@ public class Parcel {
     public void setRecipientEmail(String recipientEmail) { this.recipientEmail = recipientEmail; }
     public void setSenderEmail(String senderEmail) { this.senderEmail = senderEmail; }
     public void setPickupAddress(String pickupAddress) { this.pickupAddress = pickupAddress; }
-    public void setWeightKg(java.math.BigDecimal weightKg) { this.weightKg = weightKg; }
+    public void setWeightKg(BigDecimal weightKg) { this.weightKg = weightKg; }
     public void setParcelSize(String parcelSize) { this.parcelSize = parcelSize; }
     public void setDescription(String description) { this.description = description; }
     public void setFragile(Boolean fragile) { this.fragile = fragile; }
-    public void setTotalFee(java.math.BigDecimal totalFee) { this.totalFee = totalFee; }
+    public void setTotalFee(BigDecimal totalFee) { this.totalFee = totalFee; }
+    public void setCodAmount(BigDecimal codAmount) { this.codAmount = codAmount; }
     public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
     public void setPaymentStatus(String paymentStatus) { this.paymentStatus = paymentStatus; }
     public void setEstimatedDeliveryDate(String estimatedDeliveryDate) { this.estimatedDeliveryDate = estimatedDeliveryDate; }
@@ -191,8 +201,8 @@ public class Parcel {
     public void setRecipientAddress(String recipientAddress) { this.recipientAddress = recipientAddress; }
     public void setTrackingNumber(String trackingNumber) { this.trackingNumber = trackingNumber; }
     public void setStatus(String status) { this.status = status; }
-    public void setCreatedAt(java.time.Instant createdAt) { this.createdAt = createdAt; }
-    public void setUpdatedAt(java.time.Instant updatedAt) { this.updatedAt = updatedAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 
     public void assignTo(String courierId) {
         this.courierId = courierId;

@@ -37,6 +37,10 @@ public interface CourierStatusCacheRepository extends JpaRepository<CourierStatu
                        @Param("vehicleType") String vehicleType,
                        @Param("available") boolean available);
 
+    /** Only the capacity, so a later locked read of the row is not answered from a copy loaded before the lock. */
+    @Query("select c.maxCapacity from CourierStatusCache c where c.courierId = :courierId")
+    Optional<Integer> findMaxCapacity(@Param("courierId") String courierId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from CourierStatusCache c where c.courierId = :courierId")
     Optional<CourierStatusCache> findByCourierIdForUpdate(@Param("courierId") String courierId);

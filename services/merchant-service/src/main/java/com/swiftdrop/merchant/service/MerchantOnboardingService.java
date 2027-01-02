@@ -34,7 +34,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -295,6 +294,7 @@ public class MerchantOnboardingService {
             throw new InvalidStateTransitionException("Merchant must upload at least one KYC document (e.g. Business Registration) before submitting.");
         }
 
+        String previousStatus = merchant.getStatus().name();
         merchant.setStatus(MerchantStatus.SUBMITTED);
         merchant.setRejectionReason(null); // Clear previous rejection reason if any
 
@@ -303,7 +303,7 @@ public class MerchantOnboardingService {
                 "SUBMITTED_FOR_VERIFICATION",
                 merchant.getUserId(),
                 "ROLE_MERCHANT",
-                toJson(Map.of("previousStatus", "DRAFT", "newStatus", "SUBMITTED")),
+                toJson(Map.of("previousStatus", previousStatus, "newStatus", "SUBMITTED")),
                 null
         );
         merchant.addAuditLog(auditLog);
@@ -357,7 +357,8 @@ public class MerchantOnboardingService {
         try {
             return objectMapper.writeValueAsString(obj);
         } catch (JsonProcessingException e) {
-            return "{}";
+            // Roll back rather than publish an empty event or keep an empty audit record.
+            throw new IllegalStateException("Could not serialize merchant data", e);
         }
     }
 }

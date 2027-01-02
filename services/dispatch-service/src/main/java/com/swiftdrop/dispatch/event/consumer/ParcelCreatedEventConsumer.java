@@ -18,6 +18,8 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.amqp.core.Message;
 
 @Component
 public class ParcelCreatedEventConsumer {
@@ -32,7 +34,7 @@ public class ParcelCreatedEventConsumer {
         this.jobRepository = jobRepository;
     }
 
-    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
     @RabbitListener(queues = RabbitMqConfig.PARCEL_CREATED_QUEUE)
     public void handleParcelCreated(Object rawMessage) {
@@ -46,7 +48,7 @@ public class ParcelCreatedEventConsumer {
             event = pce;
         } else {
             try {
-                if (rawMessage instanceof org.springframework.amqp.core.Message msg) {
+                if (rawMessage instanceof Message msg) {
                     rawMessage = msg.getBody();
                 }
                 if (rawMessage instanceof byte[] bytes) {
@@ -166,12 +168,12 @@ public class ParcelCreatedEventConsumer {
         }
 
         // Priority Resolution
-        if (Boolean.TRUE.equals(event.getFragile())
+        if ("URGENT".equalsIgnoreCase(event.getPriority())) {
+            request.setPriority(DispatchPriority.URGENT);
+        } else if (Boolean.TRUE.equals(event.getFragile())
                 || "EXPRESS".equalsIgnoreCase(event.getParcelSize())
                 || "HIGH".equalsIgnoreCase(event.getPriority())) {
             request.setPriority(DispatchPriority.HIGH);
-        } else if ("URGENT".equalsIgnoreCase(event.getPriority())) {
-            request.setPriority(DispatchPriority.URGENT);
         } else {
             request.setPriority(DispatchPriority.STANDARD);
         }

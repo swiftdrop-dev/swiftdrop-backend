@@ -1,5 +1,7 @@
 package com.swiftdrop.gateway.controller;
 
+import org.springframework.web.client.RestClient;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -11,8 +13,7 @@ class GatewayProxyHeaderSanitizationTest {
 
     @Test
     void stripsCallerSuppliedIdentityHeadersButPreservesBearerToken() {
-        GatewayProxyController controller = new GatewayProxyController(
-                "http://merchant.test", "http://dispatch.test", "http://auth.test", "http://parcel.test", "http://courier.test", "http://pricing.test");
+        GatewayProxyController controller = new GatewayProxyController(Map.of(), RestClient.create());
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer test-token");
         request.addHeader("X-User-Id", "attacker-id");
@@ -44,8 +45,7 @@ class GatewayProxyHeaderSanitizationTest {
 
     @Test
     void propagatesVerifiedIdentityHeadersWhenAuthenticated() {
-        GatewayProxyController controller = new GatewayProxyController(
-                "http://merchant.test", "http://dispatch.test", "http://auth.test", "http://parcel.test", "http://courier.test", "http://pricing.test");
+        GatewayProxyController controller = new GatewayProxyController(Map.of(), RestClient.create());
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer valid-token");
         request.addHeader("X-User-Id", "forged-id");

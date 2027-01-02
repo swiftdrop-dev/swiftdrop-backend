@@ -14,6 +14,7 @@ import org.springframework.web.client.RestClient;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Component
 public class PricingServiceClient {
@@ -22,7 +23,7 @@ public class PricingServiceClient {
 
     private final RestClient restClient;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public PricingServiceClient(@Value("${services.pricing.url:http://localhost:8083}") String pricingServiceUrl) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout((int) Duration.ofSeconds(3).toMillis());

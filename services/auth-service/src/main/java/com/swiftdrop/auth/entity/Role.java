@@ -1,5 +1,7 @@
 package com.swiftdrop.auth.entity;
 
+import java.util.Locale;
+
 public enum Role {
     customer,
     merchant,
@@ -22,7 +24,7 @@ public enum Role {
 
     public static Role fromString(String value) {
         if (value == null) return null;
-        return Role.valueOf(value.trim().toLowerCase());
+        return Role.valueOf(value.trim().toLowerCase(Locale.ROOT));
     }
 }
 

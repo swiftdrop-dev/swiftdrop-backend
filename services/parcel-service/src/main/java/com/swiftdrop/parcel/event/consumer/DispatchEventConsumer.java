@@ -1,5 +1,6 @@
 package com.swiftdrop.parcel.event.consumer;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.parcel.config.RabbitMqConfig;
@@ -24,6 +25,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Locale;
 
 @Component
 public class DispatchEventConsumer {
@@ -156,8 +158,9 @@ public class DispatchEventConsumer {
                         if (applicationEventPublisher != null) {
                             applicationEventPublisher.publishEvent(new ParcelBookedApplicationEvent(parcel.getId()));
                         }
-                    } catch (Exception ex) {
-                        log.error("Failed to persist PARCEL_ASSIGNED outbox event", ex);
+                    } catch (JsonProcessingException ex) {
+                        // Roll back so the message is retried, then dead-lettered, instead of losing the event.
+                        throw new IllegalStateException("Could not serialize PARCEL_ASSIGNED for parcel " + parcel.getId(), ex);
                     }
                 }
             }
@@ -191,7 +194,7 @@ public class DispatchEventConsumer {
         if (status == null) {
             return false;
         }
-        String normalized = status.toLowerCase(java.util.Locale.ROOT);
+        String normalized = status.toLowerCase(Locale.ROOT);
         return "delivered".equals(normalized) || "cancelled".equals(normalized) || "returned".equals(normalized);
     }
 }

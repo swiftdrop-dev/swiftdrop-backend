@@ -6,7 +6,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.server.ResponseStatusException;
-import com.swiftdrop.courier.dto.response.CourierResponse;
 import com.swiftdrop.courier.service.CourierService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,7 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.swiftdrop.courier.dto.request.CourierAvailabilityRequest;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
+import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/couriers")
@@ -62,12 +62,12 @@ public class CourierController {
     }
 
     @GetMapping
-    public ResponseEntity<java.util.List<CourierResponse>> getAllCouriers() {
+    public ResponseEntity<List<CourierResponse>> getAllCouriers() {
         return ResponseEntity.ok(courierService.getAllCouriers());
     }
 
     @GetMapping("/summary")
-    public ResponseEntity<java.util.Map<String, Long>> getSummary() {
+    public ResponseEntity<Map<String, Long>> getSummary() {
         return ResponseEntity.ok(courierService.getCourierSummary());
     }
 }

@@ -1,5 +1,7 @@
 package com.swiftdrop.parcel.service;
 
+import com.swiftdrop.parcel.exception.InvalidRequestException;
+import java.math.BigDecimal;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.parcel.entity.ParcelStatusHistory;
@@ -12,8 +14,6 @@ import com.swiftdrop.parcel.repository.ParcelDeliveryOtpChallengeRepository;
 import com.swiftdrop.parcel.repository.ParcelDeliveryPhotoProofRepository;
 import com.swiftdrop.parcel.repository.ParcelRepository;
 import com.swiftdrop.parcel.repository.ParcelStatusHistoryRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -27,13 +27,11 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Internal-only delivery completion core. trustedCourierId must come from a future
- * approved authenticated principal/service identity; it is never a request credential.
- * The production policy bean currently fails closed, so this operation is not enabled.
+ * Delivery completion core. trustedCourierId must come from the authenticated principal,
+ * never from the request. The policy bean decides whether the proofs are acceptable.
  */
 @Service
 public class DeliveryCompletionService {
-    private static final Logger log = LoggerFactory.getLogger(DeliveryCompletionService.class);
 
     private final ParcelRepository parcelRepository;
     private final ParcelAssignmentRepository assignmentRepository;
@@ -92,6 +90,13 @@ public class DeliveryCompletionService {
     @Transactional
     public DeliveryCompletionResult complete(String parcelId, UUID challengeId, UUID photoProofId,
                                              String trustedCourierId) {
+        return complete(parcelId, challengeId, photoProofId, trustedCourierId, null);
+    }
+
+    /** @param codCollectedAmount the cash the courier says they took; must equal the parcel's COD amount, if it has one */
+    @Transactional
+    public DeliveryCompletionResult complete(String parcelId, UUID challengeId, UUID photoProofId,
+                                             String trustedCourierId, BigDecimal codCollectedAmount) {
         if (parcelId == null || challengeId == null || photoProofId == null
                 || trustedCourierId == null || trustedCourierId.isBlank()) {
             throw new IllegalArgumentException("Parcel, proof identifiers, and trusted courier identity are required");
@@ -110,6 +115,8 @@ public class DeliveryCompletionService {
             throw new ParcelStatusConflictException("Parcel and active assignment courier do not match");
         }
         transitionValidator.validateDeliveryCompletion(parcel.getStatus());
+
+        requireCashCollected(parcel.getCodAmount(), codCollectedAmount);
 
         var challenge = otpChallengeRepository.findByIdAndParcelIdForUpdate(challengeId, parcelId)
                 .orElseThrow(() -> new ParcelStatusConflictException("Verified OTP proof was not found"));
@@ -134,8 +141,7 @@ public class DeliveryCompletionService {
         }
 
         Instant completedAt = clock.instant();
-        // This policy currently fails closed in production. It must enforce the approved
-        // proof-expiry policy and delivered_at timestamp convention before any mutation.
+        // Enforces proof expiry and the delivered_at convention (UTC) before any mutation.
         var deliveredAt = completionPolicy.validateProofsAndMapDeliveredAt(
                 challenge.getExpiresAt(), challenge.getVerifiedAt(), photoProof.getUploadedAt(),
                 photoProof.getVerifiedAt(), completedAt);
@@ -165,6 +171,9 @@ public class DeliveryCompletionService {
             event.put("senderId", parcel.getSenderId());
             event.put("customerId", parcel.getSenderId());
             event.put("deliveredAt", deliveredAt.toString());
+            if (parcel.getCodAmount() != null) {
+                event.put("codAmount", parcel.getCodAmount().toPlainString());
+            }
             try {
                 String payload = objectMapper.writeValueAsString(event);
                 outboxEventService.saveEvent("PARCEL", parcel.getId(), eventType, payload);
@@ -172,10 +181,21 @@ public class DeliveryCompletionService {
                     applicationEventPublisher.publishEvent(new ParcelBookedApplicationEvent(parcel.getId()));
                 }
             } catch (JsonProcessingException e) {
-                log.error("Failed to serialize outbox event for delivery completion", e);
+                // Roll back: a delivery nobody is told about would leave tracking, dispatch and reports out of date.
+                throw new IllegalStateException("Could not serialize " + eventType + " for parcel " + parcelId, e);
             }
         }
 
         return new DeliveryCompletionResult(parcelId, ParcelStatusTransitionValidator.DELIVERED, completedAt);
+    }
+
+    private static void requireCashCollected(BigDecimal due, BigDecimal collected) {
+        if (due != null && (collected == null || due.compareTo(collected) != 0)) {
+            throw new InvalidRequestException("Collect LKR " + due.toPlainString()
+                    + " from the recipient and confirm that amount to complete this delivery");
+        }
+        if (due == null && collected != null && collected.signum() != 0) {
+            throw new InvalidRequestException("This parcel has no cash to collect");
+        }
     }
 }

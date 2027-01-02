@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Objects;
 
 
 @RestController
@@ -63,7 +64,7 @@ public class SseProxyController {
         this.trackingServiceUrl = trackingServiceUrl;
         this.notificationServiceUrl = notificationServiceUrl;
         this.responseHeadersTimeout = responseHeadersTimeout;
-        this.revocationCheck = java.util.Objects.requireNonNull(revocationCheck, "revocationCheck");
+        this.revocationCheck = Objects.requireNonNull(revocationCheck, "revocationCheck");
         this.clock = clock;
     }
 

@@ -1,11 +1,18 @@
 package com.swiftdrop.merchant.dto.request;
 
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.DecimalMax;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Size;
+import java.util.ArrayList;
+import java.util.List;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class MerchantOrderCreateRequest {
@@ -13,13 +20,13 @@ public class MerchantOrderCreateRequest {
     @JsonAlias({"reference", "orderRef", "merchant_order_ref"})
     private String merchantOrderRef;
 
-    @jakarta.validation.Valid
+    @Valid
     private MerchantRecipientRequest recipient;
 
     /** Required (or recipient.email): the parcel's delivery code is emailed here. */
     @JsonAlias({"recipient_email", "receiverEmail"})
-    @jakarta.validation.constraints.Email(message = "Recipient email must be a valid email address")
-    @jakarta.validation.constraints.Size(max = 254, message = "Recipient email must be at most 254 characters")
+    @Email(message = "Recipient email must be a valid email address")
+    @Size(max = 254, message = "Recipient email must be at most 254 characters")
     private String recipientEmail;
 
     @JsonAlias({"recipient_name", "receiverName"})
@@ -61,6 +68,13 @@ public class MerchantOrderCreateRequest {
 
     @JsonAlias({"payment_method", "paymentType"})
     private String paymentMethod = "COD";
+
+    /** Cash the courier collects from the recipient for the merchant (LKR). Needs paymentMethod COD. */
+    @DecimalMin(value = "0.01", message = "codAmount must be greater than zero")
+    @DecimalMax(value = "1000000", message = "codAmount must be at most 1000000")
+    @Digits(integer = 7, fraction = 2, message = "codAmount must have at most 2 decimal places")
+    @JsonAlias("cod_amount")
+    private BigDecimal codAmount;
 
     public MerchantOrderCreateRequest() {
     }
@@ -146,8 +160,8 @@ public class MerchantOrderCreateRequest {
      * What a new order is missing (D36): nothing is filled in for the merchant. The addresses must be structured
      * (street, city, district) because the district decides the price and the dispatch zone (D20).
      */
-    public java.util.List<String> missingRequiredFields() {
-        java.util.List<String> missing = new java.util.ArrayList<>();
+    public List<String> missingRequiredFields() {
+        List<String> missing = new ArrayList<>();
         if (getEffectiveRecipientName() == null) missing.add("recipient.name (or recipientName)");
         if (getEffectiveRecipientPhone() == null) missing.add("recipient.phone (or recipientPhone)");
         addressGaps("pickupAddress", pickupAddress, pickupAddressText, missing);
@@ -155,7 +169,7 @@ public class MerchantOrderCreateRequest {
         return missing;
     }
 
-    private static void addressGaps(String field, MerchantOrderAddressRequest address, String text, java.util.List<String> missing) {
+    private static void addressGaps(String field, MerchantOrderAddressRequest address, String text, List<String> missing) {
         if (address == null) {
             missing.add(field + " (street, city and district" + (text != null && !text.isBlank()
                     ? "; a text-only address cannot be priced or dispatched)" : ")"));
@@ -295,6 +309,14 @@ public class MerchantOrderCreateRequest {
 
     public void setSpecialInstructions(String specialInstructions) {
         this.specialInstructions = specialInstructions;
+    }
+
+    public BigDecimal getCodAmount() {
+        return codAmount;
+    }
+
+    public void setCodAmount(BigDecimal codAmount) {
+        this.codAmount = codAmount;
     }
 
     public String getPaymentMethod() {

@@ -48,6 +48,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/merchants/onboarding/**").hasAnyRole("MERCHANT", "ADMIN")
                         .requestMatchers("/api/v1/merchants/*/credentials", "/api/v1/merchants/*/credentials/**").hasAnyRole("MERCHANT", "ADMIN")
                         .requestMatchers("/api/v1/merchants/*/webhooks", "/api/v1/merchants/*/webhooks/**").hasAnyRole("MERCHANT", "ADMIN")
+                        .requestMatchers("/api/v1/merchants/cod/courier/me").hasRole("COURIER")
+                        .requestMatchers("/api/v1/merchants/*/cod/**").hasAnyRole("MERCHANT", "ADMIN")
                         .requestMatchers("/api/v1/merchants/orders", "/api/v1/merchants/orders/**").permitAll()
                         // Other endpoints have no approved public or ownership policy yet.
                         .requestMatchers("/api/v1/merchants/**", "/api/v1/merchant/**").denyAll()

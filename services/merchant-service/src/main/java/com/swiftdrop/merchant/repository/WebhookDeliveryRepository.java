@@ -15,6 +15,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery, UUID> {
@@ -32,14 +33,14 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
 
     List<WebhookDelivery> findByStatusAndNextRetryAtLessThanEqual(WebhookDeliveryStatus status, Instant now);
 
-    @Query("SELECT d.id FROM WebhookDelivery d WHERE d.status = :status AND d.nextRetryAt <= :now ORDER BY d.nextRetryAt ASC")
-    List<UUID> findRetryCandidateIds(@Param("status") WebhookDeliveryStatus status, @Param("now") Instant now);
+    @Query("SELECT d.id FROM WebhookDelivery d WHERE d.status IN :statuses AND d.nextRetryAt <= :now ORDER BY d.nextRetryAt ASC")
+    List<UUID> findRetryCandidateIds(@Param("statuses") Collection<WebhookDeliveryStatus> statuses, @Param("now") Instant now);
 
     @Query("SELECT d.id FROM WebhookDelivery d WHERE d.status = :status AND d.claimedAt <= :threshold")
     List<UUID> findStuckDeliveryIds(@Param("status") WebhookDeliveryStatus status, @Param("threshold") Instant threshold);
 
     @Modifying
-    @org.springframework.transaction.annotation.Transactional
+    @Transactional
     @Query("UPDATE WebhookDelivery d SET d.status = :newStatus, d.claimedAt = :claimedAt WHERE d.id = :id AND d.status IN :eligibleStatuses")
     int claimDelivery(
             @Param("id") UUID id,

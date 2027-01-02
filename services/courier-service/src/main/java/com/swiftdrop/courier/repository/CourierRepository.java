@@ -11,6 +11,7 @@ import java.util.Optional;
 public interface CourierRepository extends JpaRepository<Courier, String> {
     Optional<Courier> findByUserId(String userId);
     Optional<Courier> findByEmail(String email);
+    long countByAvailableTrue();
 
     /** Creates the courier's directory entry unless one exists; safe when two requests race. */
     @Modifying

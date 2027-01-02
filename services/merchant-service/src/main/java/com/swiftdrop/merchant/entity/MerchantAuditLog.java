@@ -13,6 +13,8 @@ import jakarta.persistence.Table;
 
 import java.time.Instant;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "merchant_audit_logs")
@@ -36,7 +38,7 @@ public class MerchantAuditLog {
     private String performedByRole;
 
     @Column(name = "details", columnDefinition = "jsonb")
-    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @JdbcTypeCode(SqlTypes.JSON)
     private String details;
 
     @Column(name = "ip_address", length = 45)

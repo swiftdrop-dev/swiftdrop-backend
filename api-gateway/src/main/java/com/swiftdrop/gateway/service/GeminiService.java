@@ -50,9 +50,8 @@ public class GeminiService {
     }
 
     /**
-     * Queries Google Gemini with the user message and real-time database context.
+     * Sends a general question to Google Gemini. Parcel, courier and account data are never included.
      *
-     * @param databaseContext Live records from SwiftDrop DB (parcels, couriers, status).
      * @param userMessage     The prompt typed by the user.
      * @return Generated reply or empty if unconfigured / error.
      */
@@ -107,8 +106,8 @@ public class GeminiService {
                 JsonNode root = objectMapper.readTree(response.getBody());
                 JsonNode candidates = root.path("candidates");
                 if (candidates.isArray() && !candidates.isEmpty()) {
-                    JsonNode textNode = candidates.get(0).path("content").path("parts").get(0).path("text");
-                    if (!textNode.isMissingNode()) {
+                    JsonNode textNode = candidates.get(0).path("content").path("parts").path(0).path("text");
+                    if (!textNode.asText().isBlank()) {
                         return Optional.of(textNode.asText().trim());
                     }
                 }

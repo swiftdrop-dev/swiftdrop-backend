@@ -1,5 +1,6 @@
 package com.swiftdrop.pricing.service;
 
+import java.util.Locale;
 import com.swiftdrop.pricing.dto.request.FeeEstimateRequest;
 import com.swiftdrop.pricing.dto.response.FeeEstimateResponse;
 import com.swiftdrop.pricing.entity.Zone;
@@ -32,7 +33,7 @@ public class PricingCalculationService {
         ZoneRate rate = resolveZoneRate(request);
 
         String type = (request.getDeliveryType() != null && !request.getDeliveryType().isBlank())
-                ? request.getDeliveryType().trim().toUpperCase()
+                ? request.getDeliveryType().trim().toUpperCase(Locale.ROOT)
                 : "STANDARD";
 
         PricingStrategy chosenStrategy = strategies.stream()

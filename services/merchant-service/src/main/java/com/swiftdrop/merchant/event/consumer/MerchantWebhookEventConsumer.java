@@ -1,5 +1,10 @@
 package com.swiftdrop.merchant.event.consumer;
 
+import com.swiftdrop.merchant.service.CodService;
+import java.util.Locale;
+import java.time.Duration;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronization;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.merchant.config.RabbitMqConfig;
@@ -16,7 +21,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,11 +31,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.amqp.core.Message;
 
 @Component
 public class MerchantWebhookEventConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(MerchantWebhookEventConsumer.class);
+
+    private static final Duration FIRST_SEND_GRACE = Duration.ofMinutes(1);
 
     private final MerchantRepository merchantRepository;
     private final WebhookEndpointRepository endpointRepository;
@@ -39,6 +46,7 @@ public class MerchantWebhookEventConsumer {
     private final WebhookDispatcherService dispatcherService;
     private final ObjectMapper objectMapper;
     private final MerchantOrderStatusSync orderStatusSync;
+    private final CodService codService;
 
     public MerchantWebhookEventConsumer(
             MerchantRepository merchantRepository,
@@ -46,7 +54,9 @@ public class MerchantWebhookEventConsumer {
             WebhookDeliveryRepository deliveryRepository,
             WebhookDispatcherService dispatcherService,
             ObjectMapper objectMapper,
-            MerchantOrderStatusSync orderStatusSync) {
+            MerchantOrderStatusSync orderStatusSync,
+            CodService codService) {
+        this.codService = codService;
         this.orderStatusSync = orderStatusSync;
         this.merchantRepository = merchantRepository;
         this.endpointRepository = endpointRepository;
@@ -65,7 +75,7 @@ public class MerchantWebhookEventConsumer {
 
         Map<String, Object> payload;
         try {
-            if (rawMessage instanceof org.springframework.amqp.core.Message msg) {
+            if (rawMessage instanceof Message msg) {
                 rawMessage = msg.getBody();
             }
             if (rawMessage instanceof byte[] bytes) {
@@ -108,6 +118,7 @@ public class MerchantWebhookEventConsumer {
 
         // D22: the merchant order follows its parcel, whether or not the merchant has webhook endpoints.
         orderStatusSync.apply(payload);
+        codService.recordCollection(payload);
 
         // Match to a registered merchant
         Optional<Merchant> merchantOpt = resolveMerchant(payload);
@@ -176,17 +187,38 @@ public class MerchantWebhookEventConsumer {
                     jsonPayload
             );
 
-            try {
-                WebhookDelivery saved = deliveryRepository.saveAndFlush(delivery);
-                dispatcherService.executeDelivery(saved);
-                log.info("Dispatched webhook delivery [{}] for endpoint [{}] on event [{}]",
-                        saved.getId(), endpoint.getId(), normalizedEventType);
-            } catch (DataIntegrityViolationException ex) {
-                log.info("Duplicate delivery attempt prevented by unique constraint for endpoint [{}] and eventId [{}]",
-                        endpoint.getId(), eventId);
-            } catch (Exception ex) {
-                log.error("Failed to process webhook delivery for endpoint [{}]: {}", endpoint.getId(), ex.getMessage());
+            // If the send after commit never happens (a crash, say), the retry scheduler picks the delivery up then.
+            delivery.setNextRetryAt(Instant.now().plus(FIRST_SEND_GRACE));
+
+            // A concurrent duplicate fails on the unique constraint here; the listener retry then finds and skips it.
+            WebhookDelivery saved = deliveryRepository.saveAndFlush(delivery);
+            sendAfterCommit(saved.getId(), endpoint.getId());
+        }
+    }
+
+    /**
+     * The merchant's server is called only once the event is stored. Otherwise a slow endpoint would hold this
+     * transaction open, and a failed one could roll back the order's status update.
+     */
+    private void sendAfterCommit(UUID deliveryId, UUID endpointId) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            send(deliveryId, endpointId);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                send(deliveryId, endpointId);
             }
+        });
+    }
+
+    private void send(UUID deliveryId, UUID endpointId) {
+        try {
+            dispatcherService.dispatch(deliveryId);
+        } catch (RuntimeException ex) {
+            log.error("Failed to send webhook delivery [{}] to endpoint [{}]; the retry scheduler will try again",
+                    deliveryId, endpointId, ex);
         }
     }
 
@@ -219,10 +251,10 @@ public class MerchantWebhookEventConsumer {
     }
 
     private String resolveWebhookEventType(String rawEventType, Map<String, Object> payload) {
-        String eventType = rawEventType != null ? rawEventType.toUpperCase() : "";
+        String eventType = rawEventType != null ? rawEventType.toUpperCase(Locale.ROOT) : "";
         String status = getString(payload, "status");
         if (status != null) {
-            status = status.toUpperCase();
+            status = status.toUpperCase(Locale.ROOT);
         }
 
         if (eventType.contains("CREATED") || eventType.contains("BOOK") || "CREATED".equals(status)) {

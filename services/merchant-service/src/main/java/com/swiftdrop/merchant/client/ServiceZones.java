@@ -2,6 +2,7 @@ package com.swiftdrop.merchant.client;
 
 import java.util.Locale;
 import java.util.Set;
+import java.util.Optional;
 
 /**
  * Maps a Sri Lankan district (or city) to a pricing zone code. Mirrors the booking form's
@@ -23,8 +24,8 @@ public final class ServiceZones {
     }
 
     /** The pricing zone of one of Sri Lanka's 25 districts, if it is one. */
-    public static java.util.Optional<String> zoneOf(String district) {
-        return java.util.Optional.ofNullable(known(district));
+    public static Optional<String> zoneOf(String district) {
+        return Optional.ofNullable(known(district));
     }
 
     /**

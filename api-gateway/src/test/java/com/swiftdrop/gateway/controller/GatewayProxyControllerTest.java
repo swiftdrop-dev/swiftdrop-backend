@@ -121,8 +121,7 @@ class GatewayProxyControllerTest {
                 new org.springframework.web.client.ResourceAccessException("Read timed out", new java.net.SocketTimeoutException("Read timed out")));
 
         GatewayProxyController controller = new GatewayProxyController(
-                "http://localhost:8084", "http://localhost:8085", "http://localhost:8081",
-                "http://localhost:8082", "http://localhost:8086", mockRestClient);
+                java.util.Map.of("/api/v1/merchants", "http://localhost:8084"), mockRestClient);
 
         org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/v1/merchants/test");
         org.springframework.http.ResponseEntity<byte[]> response = controller.proxyRequest(org.springframework.http.HttpMethod.GET, request, null);
@@ -135,6 +134,12 @@ class GatewayProxyControllerTest {
     void unauthenticatedAdminRouteReturns401() throws Exception {
         mockMvc.perform(get("/api/v1/auth/admin/users")
                         .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void percentEncodedAdminRouteGetsTheSameRoleCheck() throws Exception {
+        mockMvc.perform(get(java.net.URI.create("/api/v1/auth/%61dmin/users")))
                 .andExpect(status().isUnauthorized());
     }
 

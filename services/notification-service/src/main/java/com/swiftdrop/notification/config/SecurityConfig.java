@@ -16,6 +16,9 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 import com.swiftdrop.notification.security.JwtAuthenticationFilter;
 import com.swiftdrop.notification.security.JwtTokenValidator;
+import jakarta.servlet.DispatcherType;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
 @Configuration
 @EnableWebSecurity
@@ -56,8 +59,8 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // Async dispatches of SSE streams belong to a request that was already authorized
-                        .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC).permitAll()
-                        .requestMatchers("/actuator/**", "/error", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info", "/error", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
@@ -65,9 +68,9 @@ public class SecurityConfig {
     }
 
     @Bean
-    public org.springframework.security.core.userdetails.UserDetailsService noOpUserDetailsService() {
+    public UserDetailsService noOpUserDetailsService() {
         return username -> {
-            throw new org.springframework.security.core.userdetails.UsernameNotFoundException("No local users configured for notification-service");
+            throw new UsernameNotFoundException("No local users configured for notification-service");
         };
     }
 }

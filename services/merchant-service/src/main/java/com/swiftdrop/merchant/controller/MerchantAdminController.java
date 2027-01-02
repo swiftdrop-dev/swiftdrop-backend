@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/merchants/admin")
@@ -51,7 +52,7 @@ public class MerchantAdminController {
     }
 
     @GetMapping("/summary")
-    public ResponseEntity<ApiResponse<java.util.Map<String, Long>>> getSummary() {
+    public ResponseEntity<ApiResponse<Map<String, Long>>> getSummary() {
         return ResponseEntity.ok(ApiResponse.success(adminService.getDashboardSummary()));
     }
 

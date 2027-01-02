@@ -1,5 +1,7 @@
 package com.swiftdrop.parcel.controller;
 
+import java.util.Set;
+import java.time.ZoneOffset;
 import com.swiftdrop.parcel.dto.response.ParcelBookingResponse;
 import com.swiftdrop.parcel.entity.Parcel;
 import com.swiftdrop.parcel.repository.ParcelRepository;
@@ -19,11 +21,15 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import com.swiftdrop.parcel.security.UserPrincipal;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 @RestController
 @RequestMapping("/api/v1/parcels/admin")
 public class AdminParcelController {
 
+    private static final Set<String> PRIVILEGED_ROLES = Set.of("ROLE_ADMIN", "ROLE_DISPATCHER", "ROLE_STAFF");
     private static final ZoneId REPORTING_ZONE = ZoneId.of("Asia/Colombo");
     private final ParcelRepository parcelRepository;
 
@@ -32,9 +38,9 @@ public class AdminParcelController {
     }
 
     private String resolveEffectiveRole(String headerRoles) {
-        org.springframework.security.core.Authentication auth =
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof com.swiftdrop.parcel.security.UserPrincipal principal) {
+        Authentication auth =
+                SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal) {
             return "ROLE_" + principal.getRole().toUpperCase(Locale.ROOT);
         }
         if (headerRoles != null && !headerRoles.isBlank()) {
@@ -48,8 +54,7 @@ public class AdminParcelController {
         if (role == null || role.isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing authentication role");
         }
-        String lower = role.toLowerCase(Locale.ROOT);
-        if (!lower.contains("admin") && !lower.contains("dispatcher") && !lower.contains("staff")) {
+        if (!PRIVILEGED_ROLES.contains(role.trim().toUpperCase(Locale.ROOT))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied: Admin or Dispatcher role required");
         }
     }
@@ -119,7 +124,8 @@ public class AdminParcelController {
                 Instant created = (Instant) row[0];
                 Instant completed = null;
                 if (row.length > 1 && row[1] instanceof LocalDateTime ldt) {
-                    completed = ldt.atZone(REPORTING_ZONE).toInstant();
+                    // delivered_at is written in UTC (StandardDeliveryCompletionPolicy), not in the reporting zone.
+                    completed = ldt.toInstant(ZoneOffset.UTC);
                 } else if (row.length > 2 && row[2] instanceof Instant inst) {
                     completed = inst;
                 }

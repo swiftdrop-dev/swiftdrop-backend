@@ -1,5 +1,6 @@
 package com.swiftdrop.parcel.dto.request;
 
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -7,6 +8,9 @@ import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.swiftdrop.parcel.geo.SriLankaLocation;
+import jakarta.validation.constraints.AssertTrue;
 
 public record CreateParcelBookingRequest(
         @NotBlank(message = "Recipient name is required")
@@ -46,7 +50,7 @@ public record CreateParcelBookingRequest(
 
         String deliveryType,
 
-        @jakarta.validation.constraints.NotBlank(message = "Recipient email is required: the delivery code is emailed to the recipient")
+        @NotBlank(message = "Recipient email is required: the delivery code is emailed to the recipient")
         @Email(message = "Recipient email must be a valid email address")
         @Size(max = 254, message = "Recipient email must be at most 254 characters")
         String recipientEmail,
@@ -55,7 +59,12 @@ public record CreateParcelBookingRequest(
         BigDecimal pickupLatitude,
         BigDecimal pickupLongitude,
         BigDecimal deliveryLatitude,
-        BigDecimal deliveryLongitude
+        BigDecimal deliveryLongitude,
+
+        /* Cash to collect from the recipient; accepted only from merchant-service, which pays it out. */
+        @DecimalMin(value = "0.01", message = "codAmount must be greater than zero")
+        @Digits(integer = 10, fraction = 2, message = "codAmount must have at most 2 decimal places")
+        BigDecimal codAmount
 ) {
     /** The booking as it was before map pins (no coordinates). */
     public CreateParcelBookingRequest(String recipientName, String recipientPhone, String recipientAddress,
@@ -65,20 +74,20 @@ public record CreateParcelBookingRequest(
                                       String recipientEmail) {
         this(recipientName, recipientPhone, recipientAddress, pickupAddress, description, weightKg, parcelSize, fragile,
                 paymentMethod, totalFee, senderName, senderPhone, fromZoneCode, toZoneCode, deliveryType, recipientEmail,
-                null, null, null, null);
+                null, null, null, null, null);
     }
 
-    @com.fasterxml.jackson.annotation.JsonIgnore
-    @jakarta.validation.constraints.AssertTrue(message = "pickupLatitude and pickupLongitude must be given together and lie in Sri Lanka "
+    @JsonIgnore
+    @AssertTrue(message = "pickupLatitude and pickupLongitude must be given together and lie in Sri Lanka "
             + "(latitude 5.8 to 10.0, longitude 79.4 to 82.0)")
     public boolean isPickupLocationValid() {
-        return com.swiftdrop.parcel.geo.SriLankaLocation.isValidPair(pickupLatitude, pickupLongitude);
+        return SriLankaLocation.isValidPair(pickupLatitude, pickupLongitude);
     }
 
-    @com.fasterxml.jackson.annotation.JsonIgnore
-    @jakarta.validation.constraints.AssertTrue(message = "deliveryLatitude and deliveryLongitude must be given together and lie in Sri Lanka "
+    @JsonIgnore
+    @AssertTrue(message = "deliveryLatitude and deliveryLongitude must be given together and lie in Sri Lanka "
             + "(latitude 5.8 to 10.0, longitude 79.4 to 82.0)")
     public boolean isDeliveryLocationValid() {
-        return com.swiftdrop.parcel.geo.SriLankaLocation.isValidPair(deliveryLatitude, deliveryLongitude);
+        return SriLankaLocation.isValidPair(deliveryLatitude, deliveryLongitude);
     }
 }

@@ -79,7 +79,8 @@ class MerchantOrderControllerTest {
                 new BigDecimal("5000.00"),
                 false,
                 "Fragile handle with care",
-                "COD"
+                "COD",
+                new BigDecimal("5000.00")
         );
 
         sampleOrderResponse = new MerchantOrderResponse(

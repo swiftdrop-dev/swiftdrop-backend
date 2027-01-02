@@ -11,6 +11,9 @@ import org.springframework.stereotype.Repository;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import jakarta.persistence.LockModeType;
+import java.util.List;
+import org.springframework.data.jpa.repository.Lock;
 
 @Repository
 public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, UUID> {
@@ -26,13 +29,13 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, UU
     Optional<MerchantOrder> findByMerchantIdAndParcelId(UUID merchantId, String parcelId);
 
     /** The order for a parcel, locked for the status update (D22). */
-    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
-    @org.springframework.data.jpa.repository.Query("select o from MerchantOrder o where o.parcelId = :parcelId")
-    java.util.List<MerchantOrder> lockByParcelId(@org.springframework.data.repository.query.Param("parcelId") String parcelId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from MerchantOrder o where o.parcelId = :parcelId")
+    List<MerchantOrder> lockByParcelId(@Param("parcelId") String parcelId);
 
-    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
-    @org.springframework.data.jpa.repository.Query("select o from MerchantOrder o where o.trackingNumber = :trackingNumber")
-    java.util.List<MerchantOrder> lockByTrackingNumber(@org.springframework.data.repository.query.Param("trackingNumber") String trackingNumber);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from MerchantOrder o where o.trackingNumber = :trackingNumber")
+    List<MerchantOrder> lockByTrackingNumber(@Param("trackingNumber") String trackingNumber);
 
     Page<MerchantOrder> findByMerchantIdOrderByCreatedAtDesc(UUID merchantId, Pageable pageable);
 

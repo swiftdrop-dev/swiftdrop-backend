@@ -15,6 +15,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
+import com.swiftdrop.notification.security.UserPrincipal;
+import java.util.Locale;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 @RestController
 @RequestMapping("/api/v1/notifications")
@@ -27,19 +31,19 @@ public class NotificationController {
     }
 
     private String resolveUserId(String headerUserId) {
-        org.springframework.security.core.Authentication auth =
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof com.swiftdrop.notification.security.UserPrincipal principal) {
+        Authentication auth =
+                SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal) {
             return principal.getId() != null ? principal.getId().toString() : principal.getEmail();
         }
         return headerUserId;
     }
 
     private String resolveUserRoles(String headerRoles) {
-        org.springframework.security.core.Authentication auth =
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof com.swiftdrop.notification.security.UserPrincipal principal) {
-            return "ROLE_" + principal.getRole().toUpperCase(java.util.Locale.ROOT);
+        Authentication auth =
+                SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal) {
+            return "ROLE_" + principal.getRole().toUpperCase(Locale.ROOT);
         }
         return headerRoles;
     }

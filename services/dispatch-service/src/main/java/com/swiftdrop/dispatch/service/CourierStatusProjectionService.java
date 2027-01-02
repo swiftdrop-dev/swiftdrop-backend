@@ -2,7 +2,6 @@ package com.swiftdrop.dispatch.service;
 
 import com.swiftdrop.dispatch.dto.request.UpdateCourierStatusProjectionRequest;
 import com.swiftdrop.dispatch.entity.CourierStatusCache;
-import com.swiftdrop.dispatch.entity.enums.VehicleType;
 import com.swiftdrop.dispatch.repository.CourierStatusCacheRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,7 +31,7 @@ public class CourierStatusProjectionService {
         if (existingOpt.isPresent()) {
             cache = existingOpt.get();
             // Monotonic version check to prevent out-of-order overwrites
-            if (request.getProjectionVersion() != null &&
+            if (request.getProjectionVersion() != null && cache.getProjectionVersion() != null &&
                     request.getProjectionVersion() <= cache.getProjectionVersion()) {
                 log.debug("Skipping stale projection update for courier {} (received v{}, current v{})",
                         courierId, request.getProjectionVersion(), cache.getProjectionVersion());
@@ -72,7 +71,7 @@ public class CourierStatusProjectionService {
         if (request.getProjectionVersion() != null) {
             cache.setProjectionVersion(request.getProjectionVersion());
         } else {
-            cache.setProjectionVersion(cache.getProjectionVersion() + 1);
+            cache.setProjectionVersion(cache.getProjectionVersion() == null ? 1 : cache.getProjectionVersion() + 1);
         }
 
         cache.setLastSyncAt(Instant.now());

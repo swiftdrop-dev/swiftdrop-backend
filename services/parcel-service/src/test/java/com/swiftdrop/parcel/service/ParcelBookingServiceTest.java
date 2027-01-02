@@ -162,7 +162,7 @@ class ParcelBookingServiceTest {
         CreateParcelBookingRequest request = new CreateParcelBookingRequest(
                 "Nimal Silva", "+94771234567", "12 Temple Rd, Kandy", "45 Galle Rd, Colombo 03", "Tea", new BigDecimal("1.00"),
                 "STANDARD", false, "COD", null, null, null, "ZONE_WP_COLOMBO", "ZONE_CP_KANDY", "STANDARD", "nimal@example.test",
-                new BigDecimal("6.9022000"), new BigDecimal("79.8612000"), new BigDecimal("7.2906"), new BigDecimal("80.6337"));
+                new BigDecimal("6.9022000"), new BigDecimal("79.8612000"), new BigDecimal("7.2906"), new BigDecimal("80.6337"), null);
         when(parcelRepository.save(any(Parcel.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Parcel saved = parcelBookingService.bookParcel(request, "cust-101");
