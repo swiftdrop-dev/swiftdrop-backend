@@ -3,12 +3,12 @@ package com.swiftdrop.dispatch.dto.request;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-import java.util.UUID;
+import jakarta.validation.constraints.NotBlank;
 
 public class ManualAssignCourierRequest {
 
     @NotNull(message = "Courier ID is required")
-    @jakarta.validation.constraints.NotBlank(message = "Courier ID is required")
+    @NotBlank(message = "Courier ID is required")
     @Size(max = 64)
     private String courierId;
 

@@ -22,6 +22,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.swiftdrop.dispatch.dto.ApiResponse;
 import com.swiftdrop.dispatch.security.IdentityMappingUnavailableException;
+import org.springframework.web.ErrorResponse;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -107,7 +108,7 @@ public class GlobalExceptionHandler {
     }
 
     private static HttpStatus clientErrorStatus(Exception ex) {
-        if (ex instanceof org.springframework.web.ErrorResponse errorResponse) {
+        if (ex instanceof ErrorResponse errorResponse) {
             return HttpStatus.valueOf(errorResponse.getStatusCode().value());
         }
         return HttpStatus.BAD_REQUEST;
@@ -125,7 +126,7 @@ public class GlobalExceptionHandler {
         if (ex instanceof HttpMessageNotReadableException) {
             return "Malformed or unreadable request body";
         }
-        if (ex instanceof org.springframework.web.ErrorResponse errorResponse
+        if (ex instanceof ErrorResponse errorResponse
                 && errorResponse.getBody().getDetail() != null) {
             return errorResponse.getBody().getDetail();
         }

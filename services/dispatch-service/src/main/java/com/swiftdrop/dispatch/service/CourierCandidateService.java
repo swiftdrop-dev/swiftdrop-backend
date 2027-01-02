@@ -186,7 +186,7 @@ public class CourierCandidateService {
 
     private boolean hasFreshLocation(CourierStatusCache cached) {
         return cached != null && cached.getCurrentLatitude() != null && cached.getCurrentLongitude() != null
-                && cached.getLastLocationUpdatedAt() != null && !proximityMatchingService.isStaleLocation(cached);
+                && !proximityMatchingService.isStaleLocation(cached);
     }
 
     /** The courier's real current location is within the zone's radius of its centre. */

@@ -12,7 +12,6 @@ import com.swiftdrop.dispatch.dto.response.DispatchJobSummaryResponse;
 import com.swiftdrop.dispatch.entity.CourierStatusCache;
 import com.swiftdrop.dispatch.entity.DispatchAssignment;
 import com.swiftdrop.dispatch.entity.DispatchJob;
-import com.swiftdrop.dispatch.entity.DispatchZone;
 import com.swiftdrop.dispatch.entity.enums.AssignmentDecision;
 import com.swiftdrop.dispatch.entity.enums.DispatchStatus;
 import com.swiftdrop.dispatch.entity.enums.DispatchType;
@@ -53,7 +52,7 @@ import java.util.stream.Collectors;
 public class DispatchJobService {
 
     private static final Logger log = LoggerFactory.getLogger(DispatchJobService.class);
-    private static final long OFFER_TTL_SECONDS = 60; // 60s offer window
+    static final long OFFER_TTL_SECONDS = 60; // 60s offer window
     static final List<DispatchStatus> ACTIVE_ASSIGNMENTS = List.of(
             DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE,
             DispatchStatus.ACCEPTED,
@@ -203,7 +202,12 @@ public class DispatchJobService {
                 courierId, List.of(DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE), jobId)) {
             return false;
         }
-        return jobRepository.countByCourierIdAndStatusIn(courierId, CARRYING) < DEFAULT_MAX_CAPACITY;
+        int capacity = courierCacheRepository.findMaxCapacity(courierId).orElse(DEFAULT_MAX_CAPACITY);
+        return jobRepository.countByCourierIdAndStatusIn(courierId, CARRYING) < capacity;
+    }
+
+    private static int capacityOf(CourierStatusCache courier) {
+        return courier.getMaxCapacity() != null ? courier.getMaxCapacity() : DEFAULT_MAX_CAPACITY;
     }
 
     /**
@@ -231,8 +235,7 @@ public class DispatchJobService {
             throw new AssignmentConflictException("Courier already has a pending offer");
         }
         long carrying = jobRepository.countByCourierIdAndStatusIn(courierId, CARRYING);
-        int capacity = courier.getMaxCapacity() != null ? courier.getMaxCapacity() : DEFAULT_MAX_CAPACITY;
-        if (carrying >= capacity) {
+        if (carrying >= capacityOf(courier)) {
             throw new AssignmentConflictException("Courier is at delivery capacity");
         }
 
@@ -298,6 +301,17 @@ public class DispatchJobService {
         courierCacheRepository.save(courier);
     }
 
+    private void revokeOpenOffer(UUID jobId, String reason, Instant now) {
+        assignmentRepository
+                .findFirstByDispatchJobIdAndDecisionOrderByAttemptNumberDesc(jobId, AssignmentDecision.OFFERED)
+                .ifPresent(offer -> {
+                    offer.setDecision(AssignmentDecision.REVOKED);
+                    offer.setDecisionReason(reason);
+                    offer.setRespondedAt(now);
+                    assignmentRepository.save(offer);
+                });
+    }
+
     /** Keeps the projection's load in step with the jobs the courier is carrying. */
     private void syncCarryingCount(String courierId) {
         courierCacheRepository.findById(courierId).ifPresent(cache -> {
@@ -306,7 +320,8 @@ public class DispatchJobService {
         });
     }
 
-    @Transactional
+    // An expired offer is recorded and then refused: the refusal must not roll the EXPIRED status back.
+    @Transactional(noRollbackFor = InvalidDispatchStateException.class)
     public DispatchJobResponse handleCourierDecision(UUID jobId, String courierId, CourierOfferDecisionRequest request) {
         DispatchJob job = jobRepository.findByIdForUpdate(jobId)
                 .orElseThrow(() -> new ResourceNotFoundException("Dispatch job not found: " + jobId));
@@ -459,14 +474,7 @@ public class DispatchJobService {
                     job.setCancelledAt(now);
                     job.setCancellationReason("Parcel " + parcelStatus.trim().toLowerCase(Locale.ROOT));
                     if (before == DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE) {
-                        assignmentRepository
-                                .findFirstByDispatchJobIdAndDecisionOrderByAttemptNumberDesc(job.getId(), AssignmentDecision.OFFERED)
-                                .ifPresent(offer -> {
-                                    offer.setDecision(AssignmentDecision.REVOKED);
-                                    offer.setDecisionReason("Parcel " + parcelStatus.trim().toLowerCase(Locale.ROOT));
-                                    offer.setRespondedAt(now);
-                                    assignmentRepository.save(offer);
-                                });
+                        revokeOpenOffer(job.getId(), job.getCancellationReason(), now);
                     }
                 }
             }
@@ -487,17 +495,26 @@ public class DispatchJobService {
 
     @Transactional
     public DispatchJobResponse cancelJob(UUID jobId, String reason, UUID cancelledBy) {
-        DispatchJob job = getJobEntity(jobId);
+        // Locked like every other transition, so a cancellation cannot interleave with a courier's acceptance.
+        DispatchJob job = jobRepository.findByIdForUpdate(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Dispatch job not found: " + jobId));
 
         if (job.getStatus() == DispatchStatus.COMPLETED || job.getStatus() == DispatchStatus.CANCELLED) {
             throw new InvalidDispatchStateException("Cannot cancel job in status: " + job.getStatus());
         }
 
+        Instant now = Instant.now();
+        if (job.getStatus() == DispatchStatus.ASSIGNED_PENDING_ACCEPTANCE) {
+            revokeOpenOffer(job.getId(), "Job cancelled", now);
+        }
         job.setStatus(DispatchStatus.CANCELLED);
-        job.setCancelledAt(Instant.now());
+        job.setCancelledAt(now);
         job.setCancellationReason(reason != null ? reason : "Cancelled by dispatcher");
 
-        DispatchJob saved = jobRepository.save(job);
+        DispatchJob saved = jobRepository.saveAndFlush(job);
+        if (saved.getCourierId() != null) {
+            syncCarryingCount(saved.getCourierId());
+        }
 
         outboxEventService.publishEvent(
                 "DispatchJob",
@@ -570,14 +587,14 @@ public class DispatchJobService {
         }
         Map<String, CourierStatusCache> locations = courierCacheRepository.findAllById(courierIds).stream()
                 .collect(Collectors.toMap(CourierStatusCache::getCourierId, cache -> cache));
-        Instant freshAfter = Instant.now().minus(15, ChronoUnit.MINUTES);
+        Instant freshAfter = Instant.now().minus(ProximityMatchingService.LOCATION_FRESHNESS_MINUTES, ChronoUnit.MINUTES);
         for (DispatchJobSummaryResponse summary : summaries) {
             CourierStatusCache cache = locations.get(summary.getCourierId());
             if (cache == null || cache.getCurrentLatitude() == null || cache.getCurrentLongitude() == null) {
                 continue;
             }
             Instant updatedAt = cache.getLastLocationUpdatedAt();
-            if (updatedAt != null && updatedAt.isBefore(freshAfter)) {
+            if (updatedAt == null || updatedAt.isBefore(freshAfter)) {
                 continue;
             }
             summary.setCourierLatitude(cache.getCurrentLatitude());

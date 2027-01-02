@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.Locale;
 
 @Service
 public class ProximityMatchingService {
@@ -24,7 +25,7 @@ public class ProximityMatchingService {
     private static final Logger log = LoggerFactory.getLogger(ProximityMatchingService.class);
     private static final double EARTH_RADIUS_KM = 6371.0;
     public static final double MAX_DISPATCH_RADIUS_KM = 30.0;
-    private static final long LOCATION_FRESHNESS_MINUTES = 15;
+    static final long LOCATION_FRESHNESS_MINUTES = 15;
 
     private final CourierStatusCacheRepository courierCacheRepository;
 
@@ -123,9 +124,10 @@ public class ProximityMatchingService {
         return maxRadiusKm.doubleValue();
     }
 
+    /** A location of unknown age counts as stale. */
     boolean isStaleLocation(CourierStatusCache courier) {
         Instant updatedAt = courier.getLastLocationUpdatedAt();
-        return updatedAt != null && updatedAt.isBefore(Instant.now().minus(LOCATION_FRESHNESS_MINUTES, ChronoUnit.MINUTES));
+        return updatedAt == null || updatedAt.isBefore(Instant.now().minus(LOCATION_FRESHNESS_MINUTES, ChronoUnit.MINUTES));
     }
 
     public double calculateHaversineDistanceKm(double lat1, double lon1, double lat2, double lon2) {
@@ -164,7 +166,7 @@ public class ProximityMatchingService {
         if (directoryVehicleType == null || directoryVehicleType.isBlank()) {
             return VehicleType.MOTORCYCLE;
         }
-        String normalized = directoryVehicleType.trim().toUpperCase(java.util.Locale.ROOT);
+        String normalized = directoryVehicleType.trim().toUpperCase(Locale.ROOT);
         if ("THREE_WHEEL".equals(normalized) || "THREE_WHEELER".equals(normalized) || "TUK_TUK".equals(normalized)) {
             return VehicleType.CAR;
         }

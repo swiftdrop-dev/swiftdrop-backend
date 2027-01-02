@@ -17,6 +17,8 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
 @Configuration
 @EnableWebSecurity
@@ -73,9 +75,9 @@ public class SecurityConfig {
                         }))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/**", "/error", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info", "/error", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/api/v1/couriers/me", "/api/v1/couriers/me/**").hasAnyRole("COURIER", "ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/couriers/summary").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/couriers/summary").hasAnyRole("DISPATCHER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/couriers").hasAnyRole("DISPATCHER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/couriers/*").hasAnyRole("DISPATCHER", "ADMIN", "DISPATCH_SERVICE")
                         .anyRequest().authenticated()
@@ -86,9 +88,9 @@ public class SecurityConfig {
     }
 
     @Bean
-    public org.springframework.security.core.userdetails.UserDetailsService noOpUserDetailsService() {
+    public UserDetailsService noOpUserDetailsService() {
         return username -> {
-            throw new org.springframework.security.core.userdetails.UsernameNotFoundException("No local users configured for courier-service");
+            throw new UsernameNotFoundException("No local users configured for courier-service");
         };
     }
 }

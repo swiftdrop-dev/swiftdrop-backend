@@ -49,6 +49,7 @@ class ProximityMatchingServiceTest {
         courierClose.setIsAvailable(true);
         courierClose.setCurrentLatitude(new BigDecimal("6.9320"));
         courierClose.setCurrentLongitude(new BigDecimal("79.8450"));
+        courierClose.setLastLocationUpdatedAt(Instant.now());
         courierClose.setActiveDeliveriesCount(1);
         courierClose.setMaxCapacity(4);
 
@@ -62,6 +63,7 @@ class ProximityMatchingServiceTest {
         courierFar.setIsAvailable(true);
         courierFar.setCurrentLatitude(new BigDecimal("7.2906"));
         courierFar.setCurrentLongitude(new BigDecimal("80.6337"));
+        courierFar.setLastLocationUpdatedAt(Instant.now());
         courierFar.setActiveDeliveriesCount(0);
         courierFar.setMaxCapacity(4);
     }
