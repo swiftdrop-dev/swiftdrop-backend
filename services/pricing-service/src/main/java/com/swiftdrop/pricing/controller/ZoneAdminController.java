@@ -1,5 +1,6 @@
 package com.swiftdrop.pricing.controller;
 
+import java.util.Arrays;
 import com.swiftdrop.pricing.dto.response.ZoneDto;
 import com.swiftdrop.pricing.dto.response.ZoneRateDto;
 import com.swiftdrop.pricing.service.ZoneService;
@@ -12,6 +13,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import com.swiftdrop.pricing.security.UserPrincipal;
+import java.util.Locale;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/v1/zones")
@@ -29,10 +35,10 @@ public class ZoneAdminController {
     }
 
     private String resolveEffectiveRole(String headerRoles) {
-        org.springframework.security.core.Authentication auth =
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof com.swiftdrop.pricing.security.UserPrincipal principal) {
-            return "ROLE_" + principal.getRole().toUpperCase(java.util.Locale.ROOT);
+        Authentication auth =
+                SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal) {
+            return "ROLE_" + principal.getRole().toUpperCase(Locale.ROOT);
         }
         if (headerRoles != null && !headerRoles.isBlank()) {
             return headerRoles;
@@ -43,12 +49,14 @@ public class ZoneAdminController {
     private void verifyAdminRole(String userRoles) {
         String role = resolveEffectiveRole(userRoles);
         if (role == null || role.isBlank()) {
-            throw new org.springframework.web.server.ResponseStatusException(
+            throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED, "Missing authentication role");
         }
-        String lower = role.toLowerCase(java.util.Locale.ROOT);
-        if (!lower.contains("admin")) {
-            throw new org.springframework.web.server.ResponseStatusException(
+        boolean admin = Arrays.stream(role.toUpperCase(Locale.ROOT).split(","))
+                .map(name -> name.trim().replaceFirst("^ROLE_", ""))
+                .anyMatch("ADMIN"::equals);
+        if (!admin) {
+            throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN, "Access denied: Admin role required");
         }
     }

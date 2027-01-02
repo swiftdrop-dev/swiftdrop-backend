@@ -9,6 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
+import org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy;
 
 /**
  * Flyway runs only for an explicit local or confirmed shared migration.
@@ -26,7 +27,7 @@ public class SharedDatabaseMigrationGuard {
     }
 
     @Bean
-    org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy swiftdropFlywayMigrationStrategy(
+    FlywayMigrationStrategy swiftdropFlywayMigrationStrategy(
             Environment environment) {
         return flyway -> {
             Decision decision = decide(

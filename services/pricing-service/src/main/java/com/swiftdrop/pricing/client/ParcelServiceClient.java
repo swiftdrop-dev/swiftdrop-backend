@@ -1,5 +1,7 @@
 package com.swiftdrop.pricing.client;
 
+import java.time.Duration;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import com.swiftdrop.pricing.client.dto.ParcelResponseDto;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,7 +24,15 @@ public class ParcelServiceClient {
     public ParcelServiceClient(@Value("${services.parcel.url:http://localhost:8082}") String parcelServiceUrl) {
         this.restClient = RestClient.builder()
                 .baseUrl(parcelServiceUrl)
+                .requestFactory(requestFactory())
                 .build();
+    }
+
+    private static SimpleClientHttpRequestFactory requestFactory() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(3));
+        factory.setReadTimeout(Duration.ofSeconds(5));
+        return factory;
     }
 
     public ParcelResponseDto getParcelByTrackingNumber(String trackingNumber, String authorizationHeader) {

@@ -9,6 +9,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.swiftdrop.tracking.security.UserPrincipal;
+import java.util.Locale;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 @RestController
 @RequestMapping("/api/v1/tracking")
@@ -38,13 +42,13 @@ public class TrackingController {
             @PathVariable("trackingNumber") String trackingNumber,
             @RequestHeader(value = "X-User-Id", required = false) String userId,
             @RequestHeader(value = "X-User-Roles", required = false) String userRoles) {
-        org.springframework.security.core.Authentication auth =
-                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        Authentication auth =
+                SecurityContextHolder.getContext().getAuthentication();
         String effectiveUserId = userId;
         String effectiveRoles = userRoles;
-        if (auth != null && auth.getPrincipal() instanceof com.swiftdrop.tracking.security.UserPrincipal principal) {
+        if (auth != null && auth.getPrincipal() instanceof UserPrincipal principal) {
             effectiveUserId = principal.getId() != null ? principal.getId().toString() : principal.getEmail();
-            effectiveRoles = "ROLE_" + principal.getRole().toUpperCase(java.util.Locale.ROOT);
+            effectiveRoles = "ROLE_" + principal.getRole().toUpperCase(Locale.ROOT);
         }
         return ResponseEntity.ok(trackingQueryService.getCustomerTracking(trackingNumber, effectiveUserId, effectiveRoles));
     }

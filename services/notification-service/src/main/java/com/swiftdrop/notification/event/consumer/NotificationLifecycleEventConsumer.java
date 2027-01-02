@@ -23,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.amqp.core.Message;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Component
 public class NotificationLifecycleEventConsumer {
@@ -42,7 +44,7 @@ public class NotificationLifecycleEventConsumer {
         this(repository, templateService, dispatcher, objectMapper, null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public NotificationLifecycleEventConsumer(NotificationRepository repository,
                                               NotificationTemplateService templateService,
                                               NotificationDispatcher dispatcher,
@@ -65,7 +67,7 @@ public class NotificationLifecycleEventConsumer {
 
         Map<String, Object> payload;
         try {
-            if (rawMessage instanceof org.springframework.amqp.core.Message msg) {
+            if (rawMessage instanceof Message msg) {
                 rawMessage = msg.getBody();
             }
             if (rawMessage instanceof byte[] bytes) {
@@ -166,6 +168,10 @@ public class NotificationLifecycleEventConsumer {
         String status = getString(payload, "status");
         String type = eventType != null ? eventType.toUpperCase() : "";
 
+        if (type.equals("COURIER_ACCEPTED")) {
+            // Dispatch's event names no customer; parcel-service's PARCEL_ASSIGNED for the same step does.
+            return null;
+        }
         if (type.contains("CREATED") || type.contains("BOOKING")) {
             return NotificationType.BOOKING_CONFIRMED;
         }

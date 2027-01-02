@@ -1,5 +1,7 @@
 package com.swiftdrop.tracking.service;
 
+import java.util.Locale;
+import java.util.Arrays;
 import com.swiftdrop.tracking.client.ParcelServiceClient;
 import com.swiftdrop.tracking.client.dto.ParcelResponseDto;
 import com.swiftdrop.tracking.dto.response.CustomerTrackingResponse;
@@ -18,11 +20,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 @Service
 public class TrackingQueryService {
 
     private static final Logger log = LoggerFactory.getLogger(TrackingQueryService.class);
+    private static final Set<String> PRIVILEGED_ROLES = Set.of("ADMIN", "DISPATCHER", "STAFF");
 
     private final TrackingEventRepository trackingEventRepository;
     private final ParcelServiceClient parcelServiceClient;
@@ -85,13 +93,15 @@ public class TrackingQueryService {
         );
     }
 
+    /** Whole role names only, from a comma-separated list, with or without the ROLE_ prefix. */
+    private static boolean isPrivileged(String userRoles) {
+        return userRoles != null && Arrays.stream(userRoles.toUpperCase(Locale.ROOT).split(","))
+                .map(role -> role.trim().replaceFirst("^ROLE_", ""))
+                .anyMatch(PRIVILEGED_ROLES::contains);
+    }
+
     public void verifyOwnership(String trackingNumber, String userId, String userRoles, List<TrackingEvent> events) {
-        boolean isPrivileged = userRoles != null && (
-                userRoles.toLowerCase().contains("admin") ||
-                userRoles.toLowerCase().contains("dispatcher") ||
-                userRoles.toLowerCase().contains("staff")
-        );
-        if (isPrivileged) {
+        if (isPrivileged(userRoles)) {
             return;
         }
 
@@ -118,16 +128,16 @@ public class TrackingQueryService {
 
     public record EffectiveState(String status, Instant timestamp) {}
 
-    private static final java.util.Set<String> TERMINAL_STATUSES = java.util.Set.of("delivered", "cancelled", "returned");
+    private static final Set<String> TERMINAL_STATUSES = Set.of("delivered", "cancelled", "returned");
 
-    private static final java.util.Map<String, java.util.Set<String>> ALLOWED_FORWARD_TRANSITIONS = java.util.Map.of(
-            "pending", java.util.Set.of("assigned", "picked_up", "in_transit", "out_for_delivery", "delivery_failed", "failed", "cancelled"),
-            "assigned", java.util.Set.of("picked_up", "in_transit", "out_for_delivery", "delivery_failed", "failed", "cancelled"),
-            "picked_up", java.util.Set.of("in_transit", "out_for_delivery", "delivery_failed", "failed", "cancelled"),
-            "in_transit", java.util.Set.of("out_for_delivery", "delivery_failed", "failed", "returned", "cancelled"),
-            "out_for_delivery", java.util.Set.of("delivery_failed", "failed", "in_transit", "returned", "cancelled"),
-            "delivery_failed", java.util.Set.of("out_for_delivery", "in_transit", "returned", "cancelled"),
-            "failed", java.util.Set.of("out_for_delivery", "in_transit", "returned", "cancelled")
+    private static final Map<String, Set<String>> ALLOWED_FORWARD_TRANSITIONS = Map.of(
+            "pending", Set.of("assigned", "picked_up", "in_transit", "out_for_delivery", "delivery_failed", "failed", "cancelled"),
+            "assigned", Set.of("picked_up", "in_transit", "out_for_delivery", "delivery_failed", "failed", "cancelled"),
+            "picked_up", Set.of("in_transit", "out_for_delivery", "delivery_failed", "failed", "cancelled"),
+            "in_transit", Set.of("out_for_delivery", "delivery_failed", "failed", "returned", "cancelled"),
+            "out_for_delivery", Set.of("delivery_failed", "failed", "in_transit", "returned", "cancelled"),
+            "delivery_failed", Set.of("out_for_delivery", "in_transit", "returned", "cancelled"),
+            "failed", Set.of("out_for_delivery", "in_transit", "returned", "cancelled")
     );
 
     public EffectiveState computeEffectiveState(List<TrackingEvent> events) {
@@ -137,8 +147,8 @@ public class TrackingQueryService {
 
         // Sort events chronologically by business event timestamp, tie-breaking by arrival createdAt
         List<TrackingEvent> sorted = events.stream()
-                .sorted(java.util.Comparator.comparing(TrackingEvent::getTimestamp, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
-                        .thenComparing(TrackingEvent::getCreatedAt, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .sorted(Comparator.comparing(TrackingEvent::getTimestamp, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(TrackingEvent::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
 
         String effectiveStatus = "pending";
@@ -182,7 +192,7 @@ public class TrackingQueryService {
         if (events == null || events.isEmpty()) {
             return List.of();
         }
-        List<TrackingTimelineItemDto> items = new java.util.ArrayList<>();
+        List<TrackingTimelineItemDto> items = new ArrayList<>();
         TrackingTimelineItemDto last = null;
 
         for (TrackingEvent e : events) {
@@ -206,34 +216,34 @@ public class TrackingQueryService {
 
     private boolean isDuplicateMilestone(TrackingTimelineItemDto prev, TrackingTimelineItemDto curr) {
         if (prev == null || curr == null) return false;
-        boolean sameStatus = java.util.Objects.equals(prev.status(), curr.status());
+        boolean sameStatus = Objects.equals(prev.status(), curr.status());
         if (!sameStatus) {
             return false;
         }
-        if (java.util.Objects.equals(prev.timestamp(), curr.timestamp())) {
+        if (Objects.equals(prev.timestamp(), curr.timestamp())) {
             return true;
         }
-        return java.util.Objects.equals(prev.title(), curr.title())
-                && java.util.Objects.equals(prev.description(), curr.description())
-                && java.util.Objects.equals(prev.location(), curr.location());
+        return Objects.equals(prev.title(), curr.title())
+                && Objects.equals(prev.description(), curr.description())
+                && Objects.equals(prev.location(), curr.location());
     }
 
     private boolean isValidLifecycleTransition(String current, String next) {
         if (current == null || next == null) return false;
-        java.util.Set<String> allowed = ALLOWED_FORWARD_TRANSITIONS.get(current.toLowerCase());
-        return allowed != null && allowed.contains(next.toLowerCase());
+        Set<String> allowed = ALLOWED_FORWARD_TRANSITIONS.get(current.toLowerCase(Locale.ROOT));
+        return allowed != null && allowed.contains(next.toLowerCase(Locale.ROOT));
     }
 
     private boolean isTerminalStatus(String status) {
         if (status == null) return false;
-        return TERMINAL_STATUSES.contains(status.toLowerCase());
+        return TERMINAL_STATUSES.contains(status.toLowerCase(Locale.ROOT));
     }
 
     public static String normalizeStatus(String status) {
         if (status == null || status.isBlank()) {
             return "pending";
         }
-        String s = status.trim().toLowerCase();
+        String s = status.trim().toLowerCase(Locale.ROOT);
         return switch (s) {
             case "created", "pending_dispatch" -> "pending";
             case "assigned_pending_acceptance", "accepted" -> "assigned";

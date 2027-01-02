@@ -7,6 +7,8 @@ import java.util.UUID;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
+import java.time.Instant;
+import java.util.Locale;
 
 
 public final class UserPrincipal implements UserDetails {
@@ -14,13 +16,13 @@ public final class UserPrincipal implements UserDetails {
     private final UUID id;
     private final String email;
     private final String role;
-    private final java.time.Instant expiresAt;
+    private final Instant expiresAt;
 
     public UserPrincipal(UUID id, String email, String role) {
         this(id, email, role, null);
     }
 
-    public UserPrincipal(UUID id, String email, String role, java.time.Instant expiresAt) {
+    public UserPrincipal(UUID id, String email, String role, Instant expiresAt) {
         this.id = id;
         this.email = email;
         this.role = role;
@@ -34,11 +36,11 @@ public final class UserPrincipal implements UserDetails {
     public String getRole() { return role; }
 
     //Expiry of the bearer token that established this identity; long-lived streams close at this instant
-    public java.time.Instant getExpiresAt() { return expiresAt; }
+    public Instant getExpiresAt() { return expiresAt; }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase(java.util.Locale.ROOT)));
+        return List.of(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase(Locale.ROOT)));
     }
 
     @Override public String getPassword() { return ""; }

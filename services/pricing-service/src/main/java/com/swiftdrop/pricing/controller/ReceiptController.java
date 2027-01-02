@@ -15,6 +15,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import com.swiftdrop.pricing.exception.AccessDeniedException;
+import com.swiftdrop.pricing.exception.ResourceNotFoundException;
+import java.util.Locale;
 
 @RestController
 @RequestMapping("/api/v1/receipts")
@@ -38,7 +41,7 @@ public class ReceiptController {
 
         ParcelResponseDto parcel = parcelServiceClient.getParcelByTrackingNumber(trackingNumber, authorizationHeader);
         if (parcel == null) {
-            throw new com.swiftdrop.pricing.exception.ResourceNotFoundException("Parcel not found: " + trackingNumber);
+            throw new ResourceNotFoundException("Parcel not found: " + trackingNumber);
         }
 
         verifyReceiptAccess(parcel, principal);
@@ -61,7 +64,7 @@ public class ReceiptController {
     }
 
     private void verifyReceiptAccess(ParcelResponseDto parcel, UserPrincipal principal) {
-        String role = principal.getRole() == null ? "" : principal.getRole().toLowerCase(java.util.Locale.ROOT);
+        String role = principal.getRole() == null ? "" : principal.getRole().toLowerCase(Locale.ROOT);
         if (role.equals("admin") || role.equals("dispatcher") || role.equals("staff")) {
             return;
         }
@@ -69,7 +72,7 @@ public class ReceiptController {
         if (senderId != null && senderId.trim().equalsIgnoreCase(principal.getId().toString())) {
             return;
         }
-        throw new com.swiftdrop.pricing.exception.AccessDeniedException(
+        throw new AccessDeniedException(
                 "Access denied: You can only download receipts for your own parcels");
     }
 }

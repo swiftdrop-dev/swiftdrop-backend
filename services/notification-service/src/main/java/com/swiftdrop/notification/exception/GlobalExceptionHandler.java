@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -79,7 +81,7 @@ public class GlobalExceptionHandler {
             ServletRequestBindingException.class,
             MethodArgumentTypeMismatchException.class,
             HttpMessageNotReadableException.class,
-            org.springframework.web.server.ResponseStatusException.class
+            ResponseStatusException.class
     })
     public ResponseEntity<Map<String, Object>> handleClientError(Exception ex) {
         HttpStatus status = clientErrorStatus(ex);
@@ -92,7 +94,7 @@ public class GlobalExceptionHandler {
     }
 
     private static HttpStatus clientErrorStatus(Exception ex) {
-        if (ex instanceof org.springframework.web.ErrorResponse errorResponse) {
+        if (ex instanceof ErrorResponse errorResponse) {
             return HttpStatus.valueOf(errorResponse.getStatusCode().value());
         }
         return HttpStatus.BAD_REQUEST;
@@ -110,7 +112,7 @@ public class GlobalExceptionHandler {
         if (ex instanceof HttpMessageNotReadableException) {
             return "Malformed or unreadable request body";
         }
-        if (ex instanceof org.springframework.web.ErrorResponse errorResponse
+        if (ex instanceof ErrorResponse errorResponse
                 && errorResponse.getBody().getDetail() != null) {
             return errorResponse.getBody().getDetail();
         }

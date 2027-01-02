@@ -1,5 +1,8 @@
 package com.swiftdrop.notification.service;
 
+import java.util.Set;
+import java.util.Locale;
+import java.util.Arrays;
 import com.swiftdrop.notification.dto.response.NotificationPageResponse;
 import com.swiftdrop.notification.dto.response.NotificationResponse;
 import com.swiftdrop.notification.entity.Notification;
@@ -20,6 +23,7 @@ import java.util.List;
 public class NotificationService {
 
     private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
+    private static final Set<String> PRIVILEGED_ROLES = Set.of("ADMIN", "DISPATCHER", "STAFF");
 
     private final NotificationRepository repository;
 
@@ -120,14 +124,15 @@ public class NotificationService {
         }
     }
 
-    private void verifyOwnership(Notification notification, String userId, String userRoles) {
-        boolean isPrivileged = userRoles != null && (
-                userRoles.toLowerCase().contains("admin") ||
-                userRoles.toLowerCase().contains("dispatcher") ||
-                userRoles.toLowerCase().contains("staff")
-        );
+    /** Whole role names only, from a comma-separated list, with or without the ROLE_ prefix. */
+    private static boolean isPrivileged(String userRoles) {
+        return userRoles != null && Arrays.stream(userRoles.toUpperCase(Locale.ROOT).split(","))
+                .map(role -> role.trim().replaceFirst("^ROLE_", ""))
+                .anyMatch(PRIVILEGED_ROLES::contains);
+    }
 
-        if (isPrivileged) {
+    private void verifyOwnership(Notification notification, String userId, String userRoles) {
+        if (isPrivileged(userRoles)) {
             return;
         }
 

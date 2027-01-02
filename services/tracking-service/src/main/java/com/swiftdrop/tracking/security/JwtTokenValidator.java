@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Locale;
 
 /** Validates the Auth Service contract with user UUID identity and allowed roles. */
 public final class JwtTokenValidator {
@@ -43,7 +44,7 @@ public final class JwtTokenValidator {
             Date now = Date.from(Instant.now());
             if (subject == null || subject.isBlank()
                     || !(roleClaim instanceof String role)
-                    || !ALLOWED_ROLES.contains(role.toLowerCase(java.util.Locale.ROOT))
+                    || !ALLOWED_ROLES.contains(role.toLowerCase(Locale.ROOT))
                     || issuedAt == null || issuedAt.after(now)
                     || expiration == null || !expiration.after(now)
                     || !expiration.after(issuedAt)) {
@@ -68,7 +69,7 @@ public final class JwtTokenValidator {
                 email = subject;
             }
 
-            return new UserPrincipal(userId, email, role.toLowerCase(java.util.Locale.ROOT), expiration.toInstant());
+            return new UserPrincipal(userId, email, role.toLowerCase(Locale.ROOT), expiration.toInstant());
         } catch (RuntimeException exception) {
             throw new JwtTokenValidationException();
         }

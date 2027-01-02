@@ -16,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class ReportingAggregationService {
@@ -31,7 +32,7 @@ public class ReportingAggregationService {
     private final String courierUrl;
     private final ObjectMapper objectMapper;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public ReportingAggregationService(
             @Value("${services.auth.url:http://localhost:8081}") String authUrl,
             @Value("${services.parcel.url:http://localhost:8082}") String parcelUrl,
@@ -119,7 +120,7 @@ public class ReportingAggregationService {
             log.error("Failed to fetch core parcel stats from {}: {}", parcelUrl, e.getMessage());
             sourceAvailability.put("parcel-service", "DOWN");
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Reporting core data source (parcel-service) unavailable: " + e.getMessage());
+                    "Reporting core data source (parcel-service) unavailable");
         }
 
         // 2. Fetch Dispatch Stats (Secondary - keep partial if down)
@@ -272,7 +273,7 @@ public class ReportingAggregationService {
         } catch (Exception e) {
             log.error("Failed to fetch real daily parcel volume from {}: {}", parcelUrl, e.getMessage());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Parcel service unavailable for daily volume report: " + e.getMessage());
+                    "Parcel service unavailable for daily volume report");
         }
 
         long totalVolume = dailyStats.stream().mapToLong(DailyVolumeItem::total).sum();
@@ -327,7 +328,7 @@ public class ReportingAggregationService {
         } catch (Exception e) {
             log.error("Failed to fetch status distribution from {}: {}", parcelUrl, e.getMessage());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Parcel service unavailable for status distribution: " + e.getMessage());
+                    "Parcel service unavailable for status distribution");
         }
     }
 
@@ -377,7 +378,7 @@ public class ReportingAggregationService {
         } catch (Exception e) {
             log.error("Failed to fetch delivery performance from {}: {}", parcelUrl, e.getMessage());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Parcel service unavailable for delivery performance: " + e.getMessage());
+                    "Parcel service unavailable for delivery performance");
         }
     }
 
@@ -419,7 +420,7 @@ public class ReportingAggregationService {
         } catch (Exception e) {
             log.error("Failed to list couriers from {}: {}", courierUrl, e.getMessage());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Courier service unavailable: " + e.getMessage());
+                    "Courier service unavailable");
         }
 
         return new CourierPerformanceResponse(total, active, couriers);
@@ -466,7 +467,7 @@ public class ReportingAggregationService {
         } catch (Exception e) {
             log.error("Failed to fetch merchant volume from {}: {}", merchantUrl, e.getMessage());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Merchant service unavailable: " + e.getMessage());
+                    "Merchant service unavailable");
         }
 
         return new MerchantVolumeResponse(total, pending, merchants);

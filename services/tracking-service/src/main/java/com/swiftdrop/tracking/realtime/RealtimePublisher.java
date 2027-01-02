@@ -9,6 +9,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Component;
 
 import com.swiftdrop.tracking.config.RabbitMqConfig;
+import java.time.Instant;
 
 
 @Component
@@ -42,7 +43,7 @@ public class RealtimePublisher {
 
     /** The same dispatch-only feed for a courier who is not on a delivery: nothing reaches customers. */
     public void publishDispatchLocationAfterCommit(String courierId, double latitude, double longitude,
-                                                   java.time.Instant recordedAt) {
+                                                   Instant recordedAt) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("courierId", courierId);
         payload.put("latitude", latitude);

@@ -19,6 +19,7 @@ import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import java.util.Arrays;
+import org.springframework.web.ErrorResponse;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -99,7 +100,7 @@ public class GlobalExceptionHandler {
     }
 
     private static HttpStatus clientErrorStatus(Exception ex) {
-        if (ex instanceof org.springframework.web.ErrorResponse errorResponse) {
+        if (ex instanceof ErrorResponse errorResponse) {
             return HttpStatus.valueOf(errorResponse.getStatusCode().value());
         }
         return HttpStatus.BAD_REQUEST;
@@ -117,7 +118,7 @@ public class GlobalExceptionHandler {
         if (ex instanceof HttpMessageNotReadableException) {
             return "Malformed or unreadable request body";
         }
-        if (ex instanceof org.springframework.web.ErrorResponse errorResponse
+        if (ex instanceof ErrorResponse errorResponse
                 && errorResponse.getBody().getDetail() != null) {
             return errorResponse.getBody().getDetail();
         }
