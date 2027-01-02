@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 /** Optional Bearer authentication foundation; route authorization remains a separate decision. */
 public final class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -24,7 +25,7 @@ public final class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     public JwtAuthenticationFilter(JwtTokenValidator tokenValidator, TokenRevocationCheck revocationCheck) {
         this.tokenValidator = tokenValidator;
-        this.revocationCheck = java.util.Objects.requireNonNull(revocationCheck, "revocationCheck");
+        this.revocationCheck = Objects.requireNonNull(revocationCheck, "revocationCheck");
     }
 
     @Override

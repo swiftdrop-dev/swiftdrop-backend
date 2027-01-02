@@ -1,5 +1,7 @@
 package com.swiftdrop.gateway.service.impl;
 
+import java.util.LinkedHashMap;
+import java.util.Collections;
 import com.swiftdrop.gateway.dto.response.ChatbotMessageResponse;
 import com.swiftdrop.gateway.dto.response.ChatbotUsageResponse;
 import com.swiftdrop.gateway.exception.RateLimitExceededException;
@@ -16,7 +18,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -34,6 +35,8 @@ public class ChatbotServiceImpl implements ChatbotService {
     private static final DateTimeFormatter TIME_FORMAT =
             DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH).withZone(ZoneId.of("Asia/Colombo"));
 
+    private static final int MAX_TRACKED_CALLERS = 10_000;
+
     /** Messages allowed per quota key; 0 or less disables the limit. */
     @Value("${chatbot.free-limit:0}")
     private int freeLimit;
@@ -41,7 +44,14 @@ public class ChatbotServiceImpl implements ChatbotService {
     private final GeminiService geminiService;
     private final TrackingLookupService trackingLookupService;
     // Process-local quota only. This is not a distributed rate limiter.
-    private final Map<String, Integer> usageByQuotaKey = new ConcurrentHashMap<>();
+    // Bounded: once it is full, the caller seen longest ago is forgotten, so memory use stays flat.
+    private final Map<String, Integer> usageByQuotaKey = Collections.synchronizedMap(
+            new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Integer> eldest) {
+                    return size() > MAX_TRACKED_CALLERS;
+                }
+            });
 
     public ChatbotServiceImpl(GeminiService geminiService, TrackingLookupService trackingLookupService) {
         this.geminiService = geminiService;
